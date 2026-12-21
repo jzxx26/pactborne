@@ -2,7 +2,7 @@
 
 This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
 
-## Baseline: v0.2.3 playtest
+## Baseline: v0.2.4 playtest
 - [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
 - [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
 - [x] Landscape viewport expansion and immersive Android setting; desktop F11.
@@ -16,7 +16,8 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] Android playtest: combat animations improved; name input obscured by landscape keyboard in v0.2.2.
 - [x] v0.2.3 top-anchored, keyboard-aware naming layout; regression tests with wide views, simulated keyboard and resized viewport.
 - [ ] Confirm the naming fix on physical Android and desktop.
-- [ ] Incremental artwork pass: agree on an original visual style using small character/companion/enemy samples, then implement and playtest one animation set at a time (player, companion, enemies, environment). Keep content expansion separate until presentation is satisfying.
+- [x] Approved original pixel-inspired woodland art direction. First pass: ground, cottages, forest props, directional explorer frames, pre-/post-Fire companion appearance and moonlit arena backdrop. Existing collisions, encounters and progression preserved.
+- [ ] Playtest the new atlas rendering on Android and PC, tune sprite scale, foliage readability, terrain seams and performance. Next: dedicated side-view combat sprite sets and effects, followed by original UI and story art. Keep content expansion separate until presentation is satisfying.
 
 ## Milestone A — make existing loot and battles meaningful
 These are the highest priority systems. Keep the existing vertical slice playable while changing them.
@@ -54,7 +55,7 @@ Replace intro summary with playable initial forest journey, first doctor/herbali
 Develop original Fire awakening challenge, teach elemental command after success, add first obstacle cleared by Fire, implement training and Fire core use, make first boss require learned abilities without scripted invulnerability. Expand optional exploration and a small original supporting cast/quests. Keep the rescue and awakening arcs rewarding even to players with no Fire yet.
 
 ### B4 — First regional vertical slice polish
-Original world assets, sprites with idle/walk/attack/evade animations, coherent HUD and dialogue, sound feedback/music only from licensed or original sources, accessibility/readability, touch playtesting, performance. Art direction is unresolved: propose a few small style samples for Jason to choose before investing heavily. Target a rich region, not a giant empty map. A two-hour polished experience is a **proposed milestone**, not current playtime.
+Original world assets, sprites with idle/walk/attack/evade animations, coherent HUD and dialogue, sound feedback/music only from licensed or original sources, accessibility/readability, touch playtesting, performance. Art direction is approved; use the original woodland textures as the initial reference and iterate with playtests. Target a rich region, not a giant empty map. A two-hour polished experience is a **proposed milestone**, not current playtime.
 
 ## Milestone C onward — campaign expansion
 - Data-driven regions and new enemy behaviors; affinity-specific exploration obstacles and later revisits.
@@ -66,7 +67,7 @@ Original world assets, sprites with idle/walk/attack/evade animations, coherent 
 Choose **one** of these, confirm no one else is doing it, and send a PR:
 - Core/economy programmer: A1; interface spec reviewed before dependent tasks.
 - World/content developer: a playable forest rescue quest plan + B1/B2 scoped prototype; coordinate save flags before coding.
-- Visual/UI contributor: produce a small original 2D style sample (character, companion, forest tiles/props), or A4 touch/readability review without redesigning other systems.
+- Visual/UI contributor: develop a matching original side-view battle sprite and animation set, or A4 touch/readability review without redesigning other systems.
 - QA/balance: play v0.2 on Android and PC; log reproducible bugs (version, device, location, steps, expected/actual behavior, clip), then retest fixes.
 
 A handoff is complete when a teammate can clone/run/test, explain the canon and current gaps, select a scoped task, and contribute without losing a player's save or overriding another contributor.

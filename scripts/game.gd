@@ -4,6 +4,7 @@ const BattleArt = preload("res://scripts/battle_art.gd")
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
+const Woodland = preload("res://scripts/woodland_art.gd")
 const JOY_RADIUS = 76.0
 const GOLD = Color("#deb879")
 const TEXT = Color("#f0e8d5")
@@ -40,6 +41,8 @@ var mouse_hold: String = ""
 var current_site: String = ""
 var player_face: float = 1
 var walk_time: float = 0
+var world_direction: Vector2 = Vector2.DOWN
+var world_moving: bool = false
 var result_elapsed: float = 0.0
 var name_for_resume: bool = false
 var name_edit: LineEdit
@@ -152,6 +155,7 @@ func fit_caption(value:String,width:float,max_size:int) -> int:
 	return size
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	create_name_editor()
 	update_layout()
 	model.load_save()
@@ -170,10 +174,14 @@ func _process(delta: float) -> void:
 		var axis = Vector2(_axis(KEY_D, KEY_A, KEY_RIGHT, KEY_LEFT, "right", "left"), _axis(KEY_S, KEY_W, KEY_DOWN, KEY_UP, "down", "up"))
 		if axis.length() > 1: axis = axis.normalized()
 		if joy_value.length() > .08: axis = joy_value
+		world_moving = false
 		if axis.length() > 0:
+			var previous=hero
 			hero = world.move(hero,axis * 282 * minf(delta,.065))
+			world_direction = axis
 			player_face = signf(axis.x) if absf(axis.x)>.05 else player_face
-			walk_time += delta
+			world_moving = previous.distance_to(hero)>.01
+			if world_moving: walk_time += delta
 		var follow = hero + Vector2(-player_face*38,19)
 		companion_pos = companion_pos.lerp(follow,minf(delta*5,1))
 	elif mode == "fight" and duel != null:
@@ -493,7 +501,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.3",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.4",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -569,20 +577,12 @@ func draw_minimap() -> void:
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
 
 func draw_world_player(p:Vector2) -> void:
-	var step=sin(walk_time*18.0)*4.0 if joy_value.length()>.1 or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_D) else 0.0
-	draw_circle(p+Vector2(0,7),17,Color(.02,.06,.07,.55))
-	Art.line(self,p+Vector2(-7,-3),p+Vector2(-8,8+step),Color("#19292b"),8)
-	Art.line(self,p+Vector2(7,-3),p+Vector2(8,8-step),Color("#19292b"),8)
-	Art.poly(self,[p+Vector2(-13,-25),p+Vector2(13,-25),p+Vector2(16,1),p+Vector2(-16,1)],Color("#526e68"))
-	draw_rect(Rect2(p-Vector2(9,38),Vector2(18,17)),Color("#d7b18a"))
-	draw_rect(Rect2(p-Vector2(11,42),Vector2(22,9)),Color("#202d32"))
-	Art.line(self,p+Vector2(player_face*13,-11),p+Vector2(player_face*25,-32),Color("#e1d4a9"),4)
-	draw_rect(Rect2(p-Vector2(13,6),Vector2(26,4)),Color("#be9e67"))
+	Woodland.hero(self,p,world_direction,world_moving,walk_time)
 
 func draw_hub() -> void:
 	var cam=world.camera(hero,bounds.size)
 	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds)
-	Art.serpent(self,companion_pos-cam+bounds.position,.46,elapsed,model.fire,player_face)
+	Woodland.companion(self,companion_pos-cam+bounds.position,model.fire,player_face,elapsed)
 	draw_world_player(hero-cam+bounds.position)
 	world.foreground(self,cam,hero,bounds)
 	# Compact HUD leaves the scenery unobstructed.
@@ -693,7 +693,7 @@ func draw_awakening() -> void:
 
 func draw_fight() -> void:
 	if duel == null: return
-	Art.sky(self,elapsed,true,bounds)
+	Woodland.arena(self,bounds,elapsed)
 	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,100-bounds.position.y)),Color(0.04,0.1,0.13,.93))
 	tx(Vector2(28,29),model.display_player(),fit_caption(model.display_player(),400,20),GOLD)
 	tx(Vector2(28,55),"%d / %d HP" % [maxi(0,int(duel.hp)),int(duel.max_hp)],21)

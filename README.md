@@ -8,11 +8,14 @@ Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or 
 ## Prototype loop
 Name your character (the field and Confirm stay at the top for landscape keyboard use), follow the opening story and name your beast when it hatches (returning players keep progress and supply any missing names). Explore the continuous Brackenreach and Wilds map, cross the bridge, practice at the arena, and visit Master Ivara. Approach visible creatures to challenge them, or avoid combat and search for pickups: twigs, herbs, coins and an occasional core. Your companion has zero combat abilities until Fire is awakened. Return to the lab to study cores and awaken Fire. Continue hunting to build mastery (100 maximum); face the Ember Sentinel once ready. Boss completion is separate from mastery, and future affinities are not yet playable. Infirmary restores health and injuries. The personal terminal tracks objectives, boss completion and mastery. Combat uses procedural articulated animations, dodge rolls, enemy windups and impact effects. Progress is stored on-device.
 
+## v0.2.4 — Woodland art pass
+The same playable Brackenreach and Wilds now have original illustrated terrain, timber cottages, pines, ruins, a fountain, directional explorer walk frames, and separate ordinary/Fire companion sprites. Side-view battles have a matching moonlit woodland backdrop; their articulated combat rigs and timings are unchanged. The art is a first implementation, not a finished vertical slice. Art source and atlas details: [assets/woodland/README.md](assets/woodland/README.md).
+
 ## Automated builds
 The Actions workflow imports the game, runs a headless smoke test and produces Linux, Windows, and Android builds using Godot 4.8. Download the artifacts from a successful Actions run. On Fedora, unzip the Linux artifact, make the binary executable with `chmod +x Pactborne.x86_64`, then launch it with `./Pactborne.x86_64`. On Windows, unzip and launch Pactborne.exe. On Android, sideload the APK. Debug signing uses a cached development key (not for production); if the cache is reset, uninstall the previous APK before installing the next version, which will remove local saves. Production signing, store deployment, and final art/cinematics are separate milestones.
 
 ## Scope
-This is an early playable prototype, not the complete nine-element campaign. Original procedural concept art and test content are placeholders. See the documents below for the actual design and development plan.
+This is an early playable prototype, not the complete nine-element campaign. Woodland exploration art is newly implemented, while combat actors, menus, cutscenes and test content remain provisional. See the documents below for the actual design and development plan.
 
 ## Contributor / agent handoff
 

@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.2.3`, version code 5 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.2.4`, version code 6 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -29,15 +29,16 @@ Android package `dev.jzxx.pactborne`, current export `0.2.3`, version code 5 at 
 | `project.godot`, `export_presets.cfg` | Engine, rendering, adaptive viewport, orientation, exports |
 | `scenes/main.tscn` | Main Node2D |
 | `scripts/game.gd` | Game mode/state routing, drawing and UI hit rectangles, input, hero/companion movement, dialogs, interaction, saves, battle orchestration |
-| `scripts/world.gd` | Region data, collision, camera, visible roaming encounters, loot, location lookup and procedural world art |
+| `scripts/world.gd` | Region data, collision, camera, visible roaming encounters, loot, location lookup and atlas-based world art |
 | `scripts/progress.gd` | Saveable local campaign state and authoritative progression/economy methods; no scene/UI dependency |
 | `scripts/duel.gd` | RefCounted battle simulation (HP/stamina/positions/attacks, command gating, telegraphs, timings, result); no UI reliance |
 | `scripts/affinities.gd` | Stable affinity definitions (currently Fire/`ember` playable; future Water/Air/Ice entries) |
 | `scripts/art.gd` | CanvasItem drawing helpers and temporary procedural illustration |
+| `scripts/woodland_art.gd` | Sprite/terrain atlas region rendering, directional explorer poses and illustrated battle backdrop |
 | `scripts/battle_art.gd` | Articulated combat poses, visual dodge interpolation, telegraph and impact/Fire effects from simulation state |
 | `tests/smoke.gd` | Headless simulation, progression, world, render-mode and joystick checks |
 
-The prototype has few scenes and all visuals are procedural. This was a speed decision, not a requirement for production. Use incremental improvements: extract domain systems or components where useful, keep boundaries/testability and avoid a speculative full rewrite. Godot nodes, Control scenes, animation and TileMaps can replace provisional drawing in scoped work without changing the design.
+The prototype has few scenes. Woodland art now uses original raster texture atlases; remaining menus and combat actors still use procedural drawing. See the asset README for source details. Use incremental improvements: extract domain systems or components where useful, keep boundaries/testability and avoid a speculative full rewrite. Godot nodes, Control scenes, animation and TileMaps can replace provisional drawing in scoped work without changing the design.
 
 ### State and data today
 - Modes: title → intro → hub (the continuous world, not a menu) → facilities/terminal or fight → result → hub, plus awakening screen.

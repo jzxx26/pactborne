@@ -8,3 +8,5 @@ export_credentials.cfg
 .DS_Store
 
 .codex/
+
+generated_images/

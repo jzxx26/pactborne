@@ -2,6 +2,7 @@ extends SceneTree
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
+const Woodland = preload("res://scripts/woodland_art.gd")
 var failures: int = 0
 
 func check(condition: bool, description: String) -> void:
@@ -149,6 +150,14 @@ func run_tests() -> void:
 	p.reward("Ember Sentinel",true,50,2)
 	check(p.stage==4,"Campaign milestone recorded")
 	var world=World.new()
+	var valid_atlases=true
+	for i in range(12):
+		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.PROPS.get_size()).encloses(Woodland.region(i,Woodland.PROP_BOUNDS))
+		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.ACTORS.get_size()).encloses(Woodland.region(i,Woodland.ACTOR_BOUNDS))
+	check(valid_atlases and Woodland.TERRAIN.get_size()==Vector2(1254,1254) and Woodland.ARENA.get_size()==Vector2(1672,941),"Woodland textures load and atlas regions remain inside their sources")
+	check(Woodland.hero_frame(Vector2.DOWN,false,5.0)==0 and Woodland.hero_frame(Vector2.UP,false,5.0)==3 and Woodland.hero_frame(Vector2.LEFT,false,5.0)==6,"Explorer idle poses follow all four directions")
+	check(Woodland.hero_frame(Vector2.DOWN,true,.16)==1 and Woodland.hero_frame(Vector2.UP,true,.42)==5 and Woodland.hero_frame(Vector2.RIGHT,true,.16)==7,"Directional walk animation selects step frames")
+	check(world.path_cells.has(Vector2(640,768)) and not world.path_cells.has(Vector2(16,16)),"Paving follows existing routes instead of filling the map")
 	check(world.move(Vector2(1245,400),Vector2(18,0)).x<1260,"River blocks off-bridge movement")
 	var crossing=Vector2(1190,850)
 	for i in range(18): crossing=world.move(crossing,Vector2(18,0))
@@ -232,6 +241,12 @@ func run_tests() -> void:
 	g.queue_redraw()
 	await process_frame
 	g.mode="hub"
+	g.hero=Vector2(2740,450)
+	g.companion_pos=g.hero+Vector2(-36,19)
+	g.world_direction=Vector2.LEFT
+	g.world_moving=true
+	g.queue_redraw()
+	await process_frame
 	g.update_layout()
 	g._press_at(g.joy_center()+Vector2(35,-35),2)
 	check(g.joy_value.x>0 and g.joy_value.y<0,"Thumbstick accepts diagonal movement")
