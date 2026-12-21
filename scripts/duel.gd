@@ -63,13 +63,36 @@ func attack() -> void:
 	attack_windup = .19
 	swing = .38
 
-func dodge() -> void:
+func dodge(axis: float = 0.0) -> void:
 	if evade > 0 or stamina < 25 or result != 0: return
 	stamina -= 25
 	evade = .38
 	attack_windup=0
 	swing=0
-	player_x=clampf(player_x-direction()*179,85,1195)
+	# A neutral dodge retreats; a held movement direction chooses the roll.
+	# At a corner, make an escape possible instead of trapping the player
+	# between the opponent and an invisible wall.
+	var facing = direction()
+	var roll_dir = signf(axis) if absf(axis) > .12 else -facing
+	var available = 1195.0-player_x if roll_dir > 0 else player_x-85.0
+	var distance = absf(player_x-enemy_x)
+	if roll_dir == -facing and available < 60.0 and distance <= 179.0:
+		var escape = enemy_x + facing*78.0
+		if escape >= 85.0 and escape <= 1195.0:
+			roll_dir = facing
+	var destination = clampf(player_x+roll_dir*179.0,85.0,1195.0)
+	if roll_dir == facing:
+		if distance <= 179.0:
+			# Roll through a nearby foe, ending outside its collision space.
+			var across = enemy_x+facing*78.0
+			if across >= 85.0 and across <= 1195.0:
+				destination = across if absf(destination-enemy_x)<78.0 else destination
+			else:
+				# The other wall is too close to cross safely.
+				destination = player_x
+		elif absf(destination-enemy_x)<78.0:
+			destination = enemy_x-facing*78.0
+	player_x = destination
 	notice="Evade"
 	notice_time=.8
 

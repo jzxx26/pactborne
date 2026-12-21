@@ -264,7 +264,10 @@ func dispatch(action: String) -> void:
 		"command":
 			if duel != null: duel.command()
 		"evade":
-			if duel != null: duel.dodge()
+			if duel != null:
+				var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
+				if absf(joy_value.x)>.12: axis = joy_value.x
+				duel.dodge(axis)
 		"retreat":
 			if mode == "fight":
 				duel.result = -1

@@ -1,0 +1,66 @@
+# Development roadmap and handoff backlog
+
+This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
+
+## Baseline: v0.2 / v0.2.1 hotfix
+- [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
+- [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
+- [x] Landscape viewport expansion and immersive Android setting; desktop F11.
+- [x] Separate combat arenas, attack windup, guard/counter, evade, stamina, enemy tells.
+- [x] Nox has zero pre-Fire combat capability; first Fire awakening and mastery; Ember Sentinel.
+- [x] Intro panels, basic lab/mentor/arena/infirmary/terminal.
+- [x] Directional evade and corner escape (v0.2.1; simulation regression tests).
+- [ ] Confirm dodge fix and finish other physical device testing; polish controls and combat.
+
+## Milestone A — make existing loot and battles meaningful
+These are the highest priority systems. Keep the existing vertical slice playable while changing them.
+
+### A1 — Typed core inventory and safe migration (domain first)
+- Add elemental core types and item metadata, authoritative count/add/spend APIs, and clear inventory UI. Distinguish generic legacy core from typed ones. Preserve total count on migration and use a documented policy for legacy cores.
+- Assign appropriate drops and world pickups, especially obtainable Fire cores for first arc. Update research/awakening to check the right resources.
+- Tests: incompatible core cannot upgrade Fire; insufficient funds or locked element cannot consume; valid spend removes exactly the intended count; count survives reload; duplicate pickup remains impossible; old v1 save still works.
+
+### A2 — Core use, mastery, battle recovery (depends on A1)
+- Permanent Fire upgrades require Fire cores and appropriate training; successful practice builds proficiency, but doesn't bypass the cost of upgrade breakthroughs.
+- Combat recovery consumes any core from selected stock with a clear UI and limit. Prevent wasted activation at full HP, cooldown abuse, healing after defeat, cancelling/restarting to duplicate cores. Design transaction boundaries for persistent spending.
+- Model and expose pact strain/cooldown; tune so decisions matter without padding playtime. Future multi-boss runs carry forward HP/inventory/strain; don't implement an enormous dungeon just to validate the interface.
+- Tests: no pre-awakening attack (unchanged); locked/incorrect upgrade rejected; mastery starts low; exact matching core charged; any valid core heals by intended amount, clamped to max HP; no core lost on rejected action; repeated activation limited; persisted stock correct on return/reload.
+
+### A3 — Forage, forge and infirmary (can follow A1 or be separately scoped)
+- Establish item recipes: twigs + coins for weapon and armour, then rarer materials for later tiers. Show costs/benefits before confirming. Add armour model and stat effect (no purely cosmetic fake upgrade).
+- Paid treatment with and without herbs. Herbs accelerate healing; no-herb option is slower but valid. Distinguish injuries from raw HP. Provide a recovery fallback for players without coins.
+- Test material/coin affordability, cap, stats, no negative balances, faster herb-assisted recovery, herb not consumed without a successful treatment, unable-to-pay recovery path, save/reload.
+- Improve readable pickup visuals and inventory; decide respawn/common sourcing policy so limited initial twigs don't permanently block progress.
+
+### A4 — Combat and input polish (independent scoped task)
+- Test actual phone touch movement, simultaneous joystick/guard/actions, edge/corner escape, readable heavy attack warnings, fair enemy collision, and action lockouts. Evade should not force the player irreversibly into the wall. v0.2.1 implements directional dodge and close-range cross-through plus neutral corner escape. Automated edge tests pass; verify actual touch input and feel on a phone.
+- Tune stamina and attack windows against real playtests; keep reckless attack spam less efficient than skill. Keep safe sparring.
+- Validate 16:9, tall landscape phones (20:9 or similar), desktop window resizing and fullscreen. Actual device screenshots/video are stronger evidence than headless drawing tests.
+
+## Milestone B — playable Prologue / Act I
+### B1 — quest and dialogue framework
+Stable quest/step IDs, completion flags, NPC states, item/encounter conditions, optional side quests and journal. Save and recover without duplicates. Keep story definitions separated from UI. No arbitrary mandatory timer.
+
+### B2 — Serpent's Debt
+Replace intro summary with playable initial forest journey, first doctor/herbalist clue, rare herb discovery and full healing of the guardian's son over in-game days. Nox doesn't exist as follower or command yet. Hatching, assessment, pact and reveal happen once after healing. Existing saves enter their earned progression rather than being reset.
+
+### B3 — First Fire arc and exploration gate
+Develop original Fire awakening challenge, teach elemental command after success, add first obstacle cleared by Fire, implement training and Fire core use, make first boss require learned abilities without scripted invulnerability. Expand optional exploration and a small original supporting cast/quests. Keep the rescue and awakening arcs rewarding even to players with no Fire yet.
+
+### B4 — First regional vertical slice polish
+Original world assets, sprites with idle/walk/attack/evade animations, coherent HUD and dialogue, sound feedback/music only from licensed or original sources, accessibility/readability, touch playtesting, performance. Art direction is unresolved: propose a few small style samples for Jason to choose before investing heavily. Target a rich region, not a giant empty map. A two-hour polished experience is a **proposed milestone**, not current playtime.
+
+## Milestone C onward — campaign expansion
+- Data-driven regions and new enemy behaviors; affinity-specific exploration obstacles and later revisits.
+- Water communication, Earth size changes, further primary affinity trials; independent Light/Darkness challenges.
+- Core economy/trade, equipment variety, home/research, quest terminal, NPCs/factions, rank exams, companion evolution and secondary affinities.
+- Ancient chamber investigation, corruption plots, original bosses, allied coordination and multi-stage finale. Expand campaign only after earlier loops are fun.
+
+## First task for a new collaborator
+Choose **one** of these, confirm no one else is doing it, and send a PR:
+- Core/economy programmer: A1; interface spec reviewed before dependent tasks.
+- World/content developer: a playable forest rescue quest plan + B1/B2 scoped prototype; coordinate save flags before coding.
+- Visual/UI contributor: produce a small original 2D style sample (character, companion, forest tiles/props), or A4 touch/readability review without redesigning other systems.
+- QA/balance: play v0.2 on Android and PC; log reproducible bugs (version, device, location, steps, expected/actual behavior, clip), then retest fixes.
+
+A handoff is complete when a teammate can clone/run/test, explain the canon and current gaps, select a scoped task, and contribute without losing a player's save or overriding another contributor.

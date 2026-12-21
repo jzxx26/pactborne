@@ -49,6 +49,35 @@ func run_tests() -> void:
 	check(d.enemy_hp==before and d.attack_windup>0,"Physical strike has a wind-up")
 	d.step(.2)
 	check(d.enemy_hp<before,"Strike lands after its wind-up")
+	var corner = Duel.new(p,"Thornback")
+	corner.player_x=85
+	corner.enemy_x=210
+	corner.dodge()
+	check(corner.player_x>=corner.enemy_x+77 and corner.evade>0 and corner.stamina==75,"Neutral evade escapes left wall past nearby foe")
+	corner.step(.5)
+	var escaped_x = corner.player_x
+	corner.move_axis(1,.1)
+	check(corner.player_x>escaped_x,"Movement remains responsive after corner escape")
+	corner = Duel.new(p,"Thornback")
+	corner.player_x=1195
+	corner.enemy_x=1070
+	corner.dodge()
+	check(corner.player_x<=corner.enemy_x-77,"Neutral evade escapes right wall past nearby foe")
+	var directional = Duel.new(p,"Thornback")
+	directional.player_x=500
+	directional.enemy_x=625
+	directional.dodge(1)
+	check(directional.player_x>=directional.enemy_x+77,"Forward evade rolls through nearby foe")
+	var retreat = Duel.new(p,"Thornback")
+	retreat.player_x=500
+	retreat.enemy_x=625
+	retreat.dodge()
+	check(retreat.player_x<500,"Neutral evade retreats when there is room")
+	var far = Duel.new(p,"Thornback")
+	far.player_x=500
+	far.enemy_x=700
+	far.dodge(1)
+	check(far.player_x<=far.enemy_x-77,"Forward roll does not overlap a distant foe")
 	var reckless=Duel.new(p,"Thornback")
 	reckless.player_x=500
 	reckless.enemy_x=625
