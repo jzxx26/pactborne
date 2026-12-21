@@ -48,6 +48,8 @@ var name_for_resume: bool = false
 var name_edit: LineEdit
 var name_error: String = ""
 var name_layout: Dictionary = {}
+var layout_size: Vector2 = Vector2.ZERO
+var show_fps: bool = OS.is_debug_build()
 
 # Keep all essential naming controls in a top-anchored band. In landscape
 # Android IMEs may cover the bottom of the game without resizing its viewport.
@@ -156,6 +158,9 @@ func fit_caption(value:String,width:float,max_size:int) -> int:
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# The dev APK targets sustainable 60 Hz on mobile instead of burning
+	# resources trying to redraw the whole HUD at a 120 Hz display rate.
+	if OS.has_feature("mobile"): Engine.max_fps=60
 	create_name_editor()
 	update_layout()
 	model.load_save()
@@ -174,16 +179,7 @@ func _process(delta: float) -> void:
 		var axis = Vector2(_axis(KEY_D, KEY_A, KEY_RIGHT, KEY_LEFT, "right", "left"), _axis(KEY_S, KEY_W, KEY_DOWN, KEY_UP, "down", "up"))
 		if axis.length() > 1: axis = axis.normalized()
 		if joy_value.length() > .08: axis = joy_value
-		world_moving = false
-		if axis.length() > 0:
-			var previous=hero
-			hero = world.move(hero,axis * 282 * minf(delta,.065))
-			world_direction = axis
-			player_face = signf(axis.x) if absf(axis.x)>.05 else player_face
-			world_moving = previous.distance_to(hero)>.01
-			if world_moving: walk_time += delta
-		var follow = hero + Vector2(-player_face*38,19)
-		companion_pos = companion_pos.lerp(follow,minf(delta*5,1))
+		advance_explorer(axis,delta)
 	elif mode == "fight" and duel != null:
 		duel.guard = Input.is_physical_key_pressed(KEY_SPACE) or _held("guard")
 		var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
@@ -197,11 +193,27 @@ func _process(delta: float) -> void:
 		duel.advance_result_visuals(minf(delta,.065))
 	queue_redraw()
 
+func advance_explorer(axis:Vector2,delta:float) -> void:
+	var previous=hero
+	if axis.length_squared()>.0001:
+		hero=world.advance_walk(hero,axis.limit_length(1.0),delta)
+		var traveled=hero-previous
+		world_direction=Woodland.walk_direction(world_direction,traveled if traveled.length_squared()>.0001 else axis)
+		if absf(world_direction.x)>.1: player_face=world_direction.x
+	var distance=previous.distance_to(hero)
+	world_moving=distance>.01
+	if world_moving: walk_time=Woodland.advance_gait(walk_time,distance)
+	var follow=hero+Vector2(-player_face*38,19)
+	# Exponential smoothing is independent of render frame rate.
+	companion_pos=companion_pos.lerp(follow,1.0-exp(-5.0*minf(delta,.15)))
+
 func update_layout() -> void:
 	var size = get_viewport_rect().size
-	var offset=(size-Vector2(1280,720))*.5
-	position=offset
-	bounds=Rect2(-offset,size)
+	if size!=layout_size:
+		layout_size=size
+		var offset=(size-Vector2(1280,720))*.5
+		position=offset
+		bounds=Rect2(-offset,size)
 	if mode in ["name_player","name_beast"]:
 		update_name_layout()
 
@@ -244,6 +256,8 @@ func _input(event: InputEvent) -> void:
 				if mode == "fight": dispatch("command")
 			KEY_L:
 				if mode == "fight": dispatch("evade")
+			KEY_F3:
+				show_fps=not show_fps
 			KEY_F11:
 				if not OS.has_feature("mobile"):
 					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -341,6 +355,10 @@ func dispatch(action: String) -> void:
 			model = Progress.new()
 			world = World.new()
 			hero = World.SPAWN
+			world_direction=Vector2.DOWN
+			world_moving=false
+			walk_time=0.0
+			player_face=1
 			companion_pos = hero+Vector2(-36,20)
 			name_for_resume=false
 			open_name("player")
@@ -501,7 +519,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.5",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.6",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -597,6 +615,9 @@ func draw_hub() -> void:
 	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
 	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
 	draw_minimap()
+	if show_fps:
+		var fps=Engine.get_frames_per_second()
+		tx(Vector2(bounds.end.x-83,bounds.position.y+252),"%d FPS" % fps,15,MINT if fps>=50 else GOLD)
 	draw_joystick()
 	var item=near_site()
 	if not item.is_empty():

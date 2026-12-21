@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.2.5`, version code 7 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.2.6`, version code 8 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -71,3 +71,8 @@ The current introductory rescue is illustrated text, not playable. Generic core 
 One programmer owns domain/economy or combat changes while another handles content/art/world layout on a separate branch. Coordinate any shared game.gd signals or data interface first. Avoid allocating a person or machine agent authority to rewrite the entire project in parallel. Jason reviews canon, balance and player feel; contributor roles remain up to the team.
 
 **Mobile naming:** the essential LineEdit, Confirm and Back controls occupy a top-anchored band above the keyboard. Its compact variant uses reported IME height and viewport bounds. Keyboard Done also submits. Simulation verifies insets and viewport resize; Android IME behavior still needs device confirmation.
+
+
+### Woodland render budget (v0.2.6)
+The compatibility renderer draws cached 640-world-unit chunks of textured quads from the existing terrain, shadow and prop atlases. `woodland_batches.gd` builds ArrayMesh surfaces once per World initialization, retaining all vertex-alpha blending; only mesh chunks whose AABB overlaps the visible viewport are submitted during exploration. Depth-sensitive actors and tall scenery remain drawn in sorted order, while shadows, terrain and low undergrowth are immutable batches. The ground currently has 4,580 quads in 20 meshes (8 visible in the wide crossing test). This is a geometry submission count, not a mobile FPS benchmark. Keep input, collision and saved coordinate systems unchanged.
+Walking follows real movement distance with 12 pose changes/second at full speed, stable anatomical anchor and diagonal facing hysteresis; long frame deltas are substepped for collision safety. Mobile targets 60 FPS. The debug APK shows FPS below the minimap (F3 toggles on desktop). Verify the actual GPU rendering and frame pacing on the phone before extending the region.

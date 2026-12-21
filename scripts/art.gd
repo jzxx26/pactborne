@@ -6,6 +6,7 @@ const PALE = Color("#e8e1cb")
 const MINT = Color("#a1cbb5")
 const DIM = Color("#91a69f")
 const F = 0.0
+static var panel_styles: Dictionary = {}
 
 static func poly(c: CanvasItem, pts: Array, color: Color) -> void:
 	c.draw_colored_polygon(PackedVector2Array(pts), color)
@@ -18,12 +19,18 @@ static func centered(c: CanvasItem, p: Vector2, msg: String, size: int = 22, col
 	text(c, p - Vector2(width / 2, 0), msg, size, color)
 
 static func panel(c: CanvasItem, rect: Rect2, color: Color = Color("#15242b"), border: Color = Color("#526c65"), radius: int = 12) -> void:
-	var s = StyleBoxFlat.new()
-	s.bg_color = color
-	s.border_color = border
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(radius)
-	c.draw_style_box(s, rect)
+	# Panel styles are immutable and reused across frames, rather than
+	# allocating a new StyleBoxFlat for every button/health bar every redraw.
+	var key=[color,border,radius]
+	if not panel_styles.has(key):
+		if panel_styles.size()>=128: panel_styles.clear()
+		var s = StyleBoxFlat.new()
+		s.bg_color = color
+		s.border_color = border
+		s.set_border_width_all(1)
+		s.set_corner_radius_all(radius)
+		panel_styles[key]=s
+	c.draw_style_box(panel_styles[key], rect)
 
 static func line(c: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float = 2) -> void:
 	c.draw_line(a, b, color, width, true)

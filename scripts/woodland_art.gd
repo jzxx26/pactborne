@@ -8,6 +8,11 @@ const ARENA = preload("res://assets/woodland/arena.webp")
 const CELL = 362
 const TILE = 192.0
 const TERRAIN_CELL = 627
+# Measured head/body center in each cropped hero frame. Use the same scale
+# for all poses rather than resizing/recentering around sword/cape extents.
+const HERO_ANCHOR_X = [78.0,89.0,100.0,75.0,71.0,90.0,91.0,104.0,104.0]
+const HERO_SCALE = 76.0/242.0
+const WALK_FRAMES_PER_SECOND = 12.0
 const PROP_BOUNDS = [
 	Rect2(66,4,234,352), Rect2(80,86,201,265), Rect2(24,17,312,336), Rect2(60,175,243,173),
 	Rect2(24,39,322,290), Rect2(23,39,305,284), Rect2(32,43,311,285), Rect2(22,49,319,280),
@@ -37,8 +42,21 @@ static func prop(c: CanvasItem, index: int, feet: Vector2, height: float, tint: 
 static func actor(c: CanvasItem, index: int, feet: Vector2, height: float, tint: Color = Color.WHITE, facing: float = 1.0) -> void:
 	sprite(c,ACTORS,region(index,ACTOR_BOUNDS),feet,height,tint,facing)
 
+static func walk_direction(previous: Vector2,movement: Vector2) -> Vector2:
+	if movement.length_squared()<.000001: return previous
+	# Diagonal joystick noise should not flip between front and side sheets.
+	var horizontal=absf(previous.x)>absf(previous.y)
+	if horizontal and absf(movement.y)>absf(movement.x)*1.2: horizontal=false
+	elif not horizontal and absf(movement.x)>absf(movement.y)*1.2: horizontal=true
+	return Vector2(signf(movement.x),0) if horizontal else Vector2(0,signf(movement.y))
+
+static func advance_gait(previous:float,distance:float) -> float:
+	# Motion at half joystick deflection plays half as quickly. Stationary
+	# collisions never advance the gait; prevent unbounded clock growth.
+	return fposmod(previous+maxf(distance,0.0)/282.0,12.0)
+
 static func hero_frame(direction: Vector2, moving: bool, time: float) -> int:
-	var step = [0,1,0,2][floori(time*8.0)%4] if moving else 0
+	var step = [0,1,0,2][floori(time*WALK_FRAMES_PER_SECOND)%4] if moving else 0
 	if absf(direction.x)>absf(direction.y): return 6+step
 	return 3+step if direction.y<0 else step
 
@@ -58,39 +76,35 @@ static func shadow_texture() -> GradientTexture2D:
 static func shadow(c: CanvasItem, texture: Texture2D, center: Vector2, size: Vector2, opacity: float = 1.0) -> void:
 	c.draw_texture_rect(texture,Rect2(center-size*.5,size),false,Color(1,1,1,opacity))
 
+static func hero_rect(frame:int,feet:Vector2,facing:float) -> Rect2:
+	var src=region(frame,ACTOR_BOUNDS)
+	var size=src.size*HERO_SCALE
+	var anchor=HERO_ANCHOR_X[frame]*HERO_SCALE
+	# A mirrored rectangle keeps the body anchor (not the sprite center)
+	# at the same logical location under left/right direction changes.
+	return Rect2(feet.x+anchor,feet.y-size.y,-size.x,size.y) if facing<0 else Rect2(feet.x-anchor,feet.y-size.y,size.x,size.y)
+
 static func hero(c: CanvasItem, feet: Vector2, direction: Vector2, moving: bool, time: float) -> void:
 	var frame = hero_frame(direction,moving,time)
 	c.draw_circle(feet+Vector2(0,-2),16,Color(.02,.045,.035,.45))
-	actor(c,frame,feet,76,Color.WHITE,-1.0 if frame>=6 and direction.x<0 else 1.0)
+	var facing=-1.0 if frame>=6 and direction.x<0 else 1.0
+	c.draw_texture_rect_region(ACTORS,hero_rect(frame,feet,facing),region(frame,ACTOR_BOUNDS),Color.WHITE,false,true)
 
 static func companion(c: CanvasItem, feet: Vector2, awakened: bool, facing: float, time: float) -> void:
 	var offset = Vector2(0,sin(time*5.0)*1.5)
 	c.draw_circle(feet-Vector2(0,3),12,Color(.02,.04,.035,.28))
 	actor(c,10 if awakened else 9,feet+offset,28 if awakened else 18,Color.WHITE,facing)
 
+static func terrain_region(index:int) -> Rect2:
+	return Rect2(Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL,Vector2(TERRAIN_CELL,TERRAIN_CELL))
+
 static func terrain(c: CanvasItem, index: int, dest: Rect2, tint: Color = Color.WHITE) -> void:
-	var src = Rect2(Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL,Vector2(TERRAIN_CELL,TERRAIN_CELL))
-	c.draw_texture_rect_region(TERRAIN,dest,src,tint,false,true)
+	c.draw_texture_rect_region(TERRAIN,dest,terrain_region(index),tint,false,true)
 
-static func terrain_patch(c: CanvasItem,index: int,dest: Rect2,tint: Color = Color.WHITE) -> void:
-	# Small world-aligned patches sample a continuous tile. Call with cells
-	# that evenly divide TILE (e.g. 16) so no region crosses an atlas boundary.
-	var origin=Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL
+static func terrain_patch_region(index:int,dest:Rect2) -> Rect2:
+	var origin=terrain_region(index).position
 	var off=Vector2(fposmod(dest.position.x,TILE),fposmod(dest.position.y,TILE))
-	var src=Rect2(origin+off*TERRAIN_CELL/TILE,dest.size*TERRAIN_CELL/TILE)
-	c.draw_texture_rect_region(TERRAIN,dest,src,tint,false,true)
-
-static func terrain_patch_blend(c: CanvasItem,index: int,dest: Rect2,cover: PackedFloat32Array,tint: Color = Color.WHITE) -> void:
-	var origin=Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL
-	var off=Vector2(fposmod(dest.position.x,TILE),fposmod(dest.position.y,TILE))
-	var src=Rect2(origin+off*TERRAIN_CELL/TILE,dest.size*TERRAIN_CELL/TILE)
-	var points=PackedVector2Array([dest.position,Vector2(dest.end.x,dest.position.y),dest.end,Vector2(dest.position.x,dest.end.y)])
-	var uv=PackedVector2Array([src.position,Vector2(src.end.x,src.position.y),src.end,Vector2(src.position.x,src.end.y)])
-	var colors=PackedColorArray()
-	for i in range(4):
-		uv[i] /= TERRAIN.get_size()
-		colors.append(Color(tint.r,tint.g,tint.b,tint.a*cover[i]))
-	c.draw_polygon(points,colors,uv,TERRAIN)
+	return Rect2(origin+off*TERRAIN_CELL/TILE,dest.size*TERRAIN_CELL/TILE)
 
 static func arena(c: CanvasItem, bounds: Rect2, elapsed: float) -> void:
 	# Cover any landscape aspect ratio while aligning the illustrated path

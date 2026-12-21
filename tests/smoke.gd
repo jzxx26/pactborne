@@ -176,7 +176,27 @@ func run_tests() -> void:
 		clean_trees = clean_trees and prop_image.get_pixel(i*362,0).a < .01
 	check(clean_trees,"Woodland foliage retains its silhouettes without opaque white matte halos")
 	check(Woodland.hero_frame(Vector2.DOWN,false,5.0)==0 and Woodland.hero_frame(Vector2.UP,false,5.0)==3 and Woodland.hero_frame(Vector2.LEFT,false,5.0)==6,"Explorer idle poses follow all four directions")
-	check(Woodland.hero_frame(Vector2.DOWN,true,.16)==1 and Woodland.hero_frame(Vector2.UP,true,.42)==5 and Woodland.hero_frame(Vector2.RIGHT,true,.16)==7,"Directional walk animation selects step frames")
+	check(Woodland.hero_frame(Vector2.DOWN,true,.16)==1 and Woodland.hero_frame(Vector2.UP,true,.27)==5 and Woodland.hero_frame(Vector2.RIGHT,true,.16)==7,"Directional walk animation selects step frames")
+	check(Woodland.walk_direction(Vector2.RIGHT,Vector2(.69,.72))==Vector2.RIGHT and Woodland.walk_direction(Vector2.DOWN,Vector2(.72,.69))==Vector2.DOWN,"Diagonal joystick jitter does not switch sprite sheets")
+	check(Woodland.walk_direction(Vector2.RIGHT,Vector2(.2,-.9))==Vector2.UP,"Intentional turns change sprite direction")
+	check(is_equal_approx(Woodland.advance_gait(0,141),.5) and is_equal_approx(Woodland.advance_gait(.5,0),.5),"Gait phase is proportional to actual traveled distance")
+	var anchors_ok=true
+	for frame in range(9):
+		var feet=Vector2(100,100)
+		for face in [-1.0,1.0]:
+			var rect=Woodland.hero_rect(frame,feet,face)
+			var anchor=rect.position.x+Woodland.HERO_ANCHOR_X[frame]*Woodland.HERO_SCALE*face
+			anchors_ok=anchors_ok and is_equal_approx(anchor,feet.x) and is_equal_approx(rect.end.y,feet.y)
+	check(anchors_ok,"Left and right walking frames share a stable body and ground anchor")
+	var quads=world.ground_batches.quad_count
+	var total_meshes=world.ground_batches.chunks.size()
+	var nearby_meshes=world.ground_batches.visible_count(Rect2(600,550,1600,720))
+	var mesh_quads=0
+	for chunk in world.ground_batches.chunks:
+		mesh_quads+=chunk.mesh.surface_get_array_len(0)/4
+	check(mesh_quads==quads and quads>1000 and total_meshes<25 and nearby_meshes<=12,"All ground quads are cached in a small number of visible atlas meshes")
+	check(world.shadow_batches.quad_count==world.furnishings.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Shadows and undergrowth are cached once")
+	print("World render geometry: ",quads," ground quads in ",total_meshes," chunks; ",nearby_meshes," visible for wide river crossing")
 	check(world.path_cells.has(Vector2(640,768)) and not world.path_cells.has(Vector2(16,16)),"Paving follows existing routes instead of filling the map")
 	var feathered=false
 	for cover in world.path_cover.values():
@@ -186,6 +206,12 @@ func run_tests() -> void:
 	check(world._river_alpha(Vector2(1332,400)).y>.99 and world._river_alpha(Vector2(1190,400)).y<.01,"River art stays within its existing banks")
 	check(world.undergrowth.size()>30 and world.furnishings.size()>world.trees.size(),"Decorative vegetation and depth-sorted props are present")
 	check(world.move(Vector2(1245,400),Vector2(18,0)).x<1260,"River blocks off-bridge movement")
+	var start=Vector2(650,780)
+	var walk60=start
+	for i in range(6): walk60=world.advance_walk(walk60,Vector2.RIGHT,1.0/60.0)
+	var walk_stalled=world.advance_walk(start,Vector2.RIGHT,.1)
+	check(walk60.distance_to(walk_stalled)<.01 and absf(walk_stalled.x-start.x-28.2)<.01,"Walking covers equal distance at 60 Hz and a brief frame stall")
+	check(world.advance_walk(Vector2(1245,400),Vector2.RIGHT,.12).x<1260,"Walk substeps cannot tunnel across river colliders")
 	var crossing=Vector2(1190,850)
 	for i in range(18): crossing=world.move(crossing,Vector2(18,0))
 	check(crossing.x>1410,"Bridge is walkable")
