@@ -1,5 +1,6 @@
 extends RefCounted
-## Deterministic-ish side-view combat simulation, independent of rendering.
+## Timing-based side-view combat. Nox has absolutely no combat abilities until
+## awakening Fire. Guard, evade, stamina and attack recovery are independent.
 var kind: String
 var hp: float
 var max_hp: float
@@ -15,9 +16,13 @@ var swing: float = 0
 var cast: float = 0
 var hit_flash: float = 0
 var enemy_flash: float = 0
-var timer: float = 1.7
+var timer: float = 1.20
 var warning: float = 0
 var guard: bool = false
+var guard_time: float = 0
+var heavy: bool = false
+var attack_windup: float = 0
+var recovering: float = 0
 var result: int = 0
 var casts: int = 0
 var fire: bool
@@ -25,14 +30,14 @@ var mastery: int
 var counter: bool
 var blade: int
 var attack_count: int = 0
-var notice: String = "Watch the enemy's attack wind-up."
+var notice: String = "Close in. Watch for the enemy's wind-up."
 var notice_time: float = 3.5
 
 func _init(p, opponent: String) -> void:
 	kind = opponent
 	max_hp = p.max_hp() if kind != "Training" else 100.0
 	hp = p.hp if kind != "Training" else 100.0
-	enemy_max = 78.0 if kind == "Training" else (210.0 if kind == "Ember Sentinel" else 100.0)
+	enemy_max = 105.0 if kind == "Training" else (290.0 if kind == "Ember Sentinel" else 145.0)
 	enemy_hp = enemy_max
 	fire = p.fire
 	mastery = p.mastery
@@ -43,93 +48,127 @@ func direction() -> float:
 	return 1.0 if enemy_x >= player_x else -1.0
 
 func move_axis(axis: float, delta: float) -> void:
-	if result != 0:
-		return
-	player_x = clampf(player_x + axis * (110.0 if guard else 255.0) * delta, 100, 1180)
-	if absf(player_x - enemy_x) < 78:
-		player_x = clampf(enemy_x - direction() * 78, 100, 1180)
+	if result != 0: return
+	var velocity = 240.0
+	if guard: velocity = 95.0
+	if attack_windup > 0 or swing>0: velocity=80.0
+	player_x = clampf(player_x + axis*velocity*delta,85,1195)
+	if absf(player_x-enemy_x)<78:
+		player_x=clampf(enemy_x-direction()*78,85,1195)
 
 func attack() -> void:
-	if attack_cd > 0 or stamina < 12 or result != 0:
-		return
-	stamina -= 12
-	attack_cd = 0.45
-	swing = 0.28
-	if absf(player_x - enemy_x) <= 155:
-		enemy_hp -= 19 + blade * 4
-		enemy_flash = 0.18
-		notice = "Clean strike!"
-	else:
-		notice = "Move closer to land a strike."
-	notice_time = 1.4
+	if attack_cd > 0 or stamina < 16 or result != 0 or evade>0 or guard: return
+	stamina -= 16
+	attack_cd = .67
+	attack_windup = .19
+	swing = .38
 
 func dodge() -> void:
-	if evade > 0 or stamina < 25 or result != 0:
-		return
+	if evade > 0 or stamina < 25 or result != 0: return
 	stamina -= 25
-	evade = 0.42
-	player_x = clampf(player_x - direction() * 170, 100, 1180)
-	notice = "Evade"
-	notice_time = 0.8
+	evade = .38
+	attack_windup=0
+	swing=0
+	player_x=clampf(player_x-direction()*179,85,1195)
+	notice="Evade"
+	notice_time=.8
 
 func command() -> void:
-	if spell_cd > 0 or stamina < 18 or result != 0:
+	# Also enforced in the simulation, not merely the button.
+	if not fire:
+		notice="Nox has no combat affinity yet."
+		notice_time=1.6
 		return
-	spell_cd = 2.5
-	stamina -= 18
-	cast = 0.45
-	if absf(player_x - enemy_x) <= (540 if fire else 220):
-		enemy_hp -= 12 if not fire else 27 + mini(mastery, 50)
-		enemy_flash = 0.24
-		casts += 1 if fire else 0
-		notice = "Ember command!" if fire else "Companion bite!"
+	if spell_cd>0 or stamina<22 or result!=0 or evade>0 or guard: return
+	spell_cd=3.2
+	stamina-=22
+	cast=.45
+	if absf(player_x-enemy_x)<=480:
+		enemy_hp-=23+mini(mastery,50)*.75
+		enemy_flash=.24
+		casts+=1
+		notice="Ember command!"
 	else:
-		notice = "Companion is out of range."
-	notice_time = 1.6
+		notice="Companion out of range."
+	notice_time=1.6
+
+func _land_strike() -> void:
+	if absf(player_x-enemy_x)<=153:
+		var damage=13.0+blade*3
+		if recovering>0: damage*=1.65
+		elif kind=="Thornback": damage*=.62
+		elif kind=="Ember Sentinel": damage*=.55
+		elif warning>0: damage*=.75
+		enemy_hp-=damage
+		enemy_flash=.18
+		notice="Punish the opening!" if recovering>0 else ("Armored · wait for an opening" if kind!="Training" else "Clean strike!")
+	else:
+		notice="Strike missed. Close the distance."
+	notice_time=1.0
 
 func step(delta: float) -> void:
-	if result != 0:
-		return
-	for prop in ["attack_cd", "spell_cd", "evade", "swing", "cast", "hit_flash", "enemy_flash", "notice_time"]:
-		set(prop, maxf(0, get(prop) - delta))
-	stamina = minf(100, stamina + delta * (10 if guard else 23))
-	if enemy_hp <= 0:
-		enemy_hp = 0
-		result = 1
-		return
-	if hp <= 0:
-		hp = 0
-		result = -1
-		return
-	if warning > 0:
-		warning -= delta
-		if warning <= 0:
-			if absf(player_x - enemy_x) < 195 and evade <= 0:
-				var damage = 22.0 if kind == "Ember Sentinel" else (10.0 if kind == "Training" else 15.0)
-				if guard and stamina >= 15:
-					stamina -= 15
-					damage *= 0.18
-					notice = "Blocked"
-					if counter:
-						enemy_hp -= 15
-						enemy_flash = 0.2
-						notice = "Perfect counter!"
-				else:
-					notice = "Hit! Block or evade the next attack."
-				hp -= damage
-				hit_flash = 0.25
-				notice_time = 1.6
-			else:
-				notice = "Dodged!"
-				notice_time = 1.0
-			timer = 1.0 if kind == "Ember Sentinel" else 1.45
+	if result!=0:return
+	if guard:
+		guard_time+=delta
+		stamina=maxf(0,stamina-delta*7)
 	else:
-		timer -= delta
-		var dist = absf(player_x - enemy_x)
-		if dist > 128:
-			enemy_x = move_toward(enemy_x, player_x, delta * (185 if kind == "Ember Sentinel" else 140))
-		if timer <= 0 and dist < 205:
-			warning = 0.66 if kind == "Ember Sentinel" else 0.82
-			attack_count += 1
-			notice = "Incoming attack!"
-			notice_time = warning
+		guard_time=0
+	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering"]:
+		set(prop,maxf(0,get(prop)-delta))
+	if attack_windup>0:
+		attack_windup-=delta
+		if attack_windup<=0:
+			_land_strike()
+	if not guard and attack_cd<=.15 and evade<=0:
+		stamina=minf(100,stamina+delta*26)
+	if enemy_hp<=0:
+		enemy_hp=0
+		result=1
+		return
+	if hp<=0:
+		hp=0
+		result=-1
+		return
+	if warning>0:
+		warning-=delta
+		if warning<=0:
+			var reach=225.0 if heavy else 165.0
+			if absf(player_x-enemy_x)<reach and evade<=0:
+				var damage=27.0 if kind=="Ember Sentinel" else (12.0 if kind=="Training" else 22.0)
+				if heavy:
+					damage*=1.38
+					notice="Guard break! Evade heavy attacks."
+				elif guard and stamina>=18:
+					stamina-=18
+					if guard_time<=.33:
+						damage=0
+						notice="Perfect guard!"
+						if counter:
+							enemy_hp-=14+blade*2
+							enemy_flash=.2
+							notice="Perfect counter!"
+					else:
+						damage*=.40
+						notice="Blocked · time your guard later."
+				else:
+					notice="Hit! Read the wind-up."
+				hp-=damage
+				hit_flash=.25 if damage>0 else 0
+				notice_time=1.4
+			else:
+				notice="Dodged! Punish the opening."
+				notice_time=1.0
+			recovering=.95 if heavy else .63
+			timer=1.15 if kind=="Ember Sentinel" else 1.45
+			heavy=false
+	else:
+		timer-=delta
+		var dist=absf(player_x-enemy_x)
+		if dist>125 and recovering<=0:
+			enemy_x=move_toward(enemy_x,player_x,delta*(210 if kind=="Ember Sentinel" else 170))
+		if timer<=0 and dist<200:
+			attack_count+=1
+			heavy=attack_count%3==0
+			warning=1.04 if heavy else (.63 if kind=="Ember Sentinel" else .82)
+			notice="HEAVY ATTACK · EVADE!" if heavy else "Incoming attack · guard or evade"
+			notice_time=warning

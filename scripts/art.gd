@@ -34,36 +34,46 @@ static func bar(c: CanvasItem, rect: Rect2, fraction: float, fill: Color) -> voi
 	if w > 0:
 		panel(c, Rect2(rect.position + Vector2(2, 2), Vector2(w, rect.size.y - 4)), fill, fill, 3)
 
-static func sky(c: CanvasItem, t: float, battle: bool = false) -> void:
+static func sky(c: CanvasItem, t: float, battle: bool = false, bounds: Rect2 = Rect2(0,0,1280,720)) -> void:
+	var left = bounds.position.x
+	var right = bounds.end.x
+	var top = bounds.position.y
+	var bottom = bounds.end.y
 	for i in range(36):
-		var color = Color("#142632").lerp(Color("#627f77"), float(i) / 36.0)
-		c.draw_rect(Rect2(0, i * 20, 1280, 21), color)
-	var moon = Vector2(1010, 148)
-	for i in range(8, 0, -1):
-		c.draw_circle(moon, 54 + i * 8, Color(0.8, 0.88, 0.72, 0.009 * (9-i)))
-	c.draw_circle(moon, 52, Color("#d7d7ac"))
+		var color = Color("#142632").lerp(Color("#627f77"),float(i)/36.0)
+		var band = bounds.size.y/36.0
+		c.draw_rect(Rect2(left,top+i*band,bounds.size.x,band+1),color)
+	var moon = Vector2(1010,148)
+	for i in range(8,0,-1):
+		c.draw_circle(moon,54+i*8,Color(0.8,0.88,0.72,0.009*(9-i)))
+	c.draw_circle(moon,52,Color("#d7d7ac"))
 	for j in range(3):
-		var points: Array = [Vector2(0, 560)]
-		for x in range(-20, 1320, 32):
-			var y = 360 + j * 62 + sin(x * 0.007 + j * 2.1) * 65 + sin(x * 0.019 + j * 3) * 27
-			points.append(Vector2(x, y))
-		points.append(Vector2(1280, 720))
-		points.append(Vector2(0, 720))
-		poly(c, points, [Color("#40595d"), Color("#304949"), Color("#223e3e")][j])
-	for i in range(18):
-		var x = float((i * 79 + 31) % 1310)
-		var y = 470 + sin(i * 1.7) * 32
-		tree(c, Vector2(x, y), 0.54 + (i % 3) * 0.16, Color("#1c3435"))
-	for i in range(23):
-		var p = Vector2(fposmod(i*173.0 + t * (4.0 + i%5), 1280), 100 + fposmod(i * 73.0 + sin(t+i)*8, 430))
-		c.draw_circle(p, 1.5, Color(1, .85, .45, .5))
+		var points: Array = []
+		for x in range(int(left)-35,int(right)+40,32):
+			var y = 360+j*62+sin(x*.007+j*2.1)*65+sin(x*.019+j*3)*27
+			points.append(Vector2(x,y))
+		points.append(Vector2(right+40,bottom+20))
+		points.append(Vector2(left-40,bottom+20))
+		poly(c,points,[Color("#40595d"),Color("#304949"),Color("#223e3e")][j])
+	for i in range(int(bounds.size.x/70)+3):
+		var x = left+fposmod(i*79.0+31,bounds.size.x+30)
+		var y = 470+sin(i*1.7)*32
+		tree(c,Vector2(x,y),.54+(i%3)*.16,Color("#1c3435"))
+	for i in range(30):
+		var p = Vector2(left+fposmod(i*173.0+t*(4.0+i%5),bounds.size.x),100+fposmod(i*73.0+sin(t+i)*8,430))
+		c.draw_circle(p,1.5,Color(1,.85,.45,.5))
 	if battle:
-		poly(c, [Vector2(0, 555), Vector2(250, 531), Vector2(510, 550), Vector2(800, 529), Vector2(1070, 550), Vector2(1280, 534), Vector2(1280,720), Vector2(0,720)], Color("#182c2b"))
-		line(c, Vector2(90, 550), Vector2(1190, 550), Color("#61806c"), 2)
-		for i in range(90):
-			var x = (i * 127) % 1280
-			var y = 555 + (i * 39) % 158
-			c.draw_rect(Rect2(x,y,8+i%8,2), Color("#39483e"))
+		var ground = [Vector2(left-10,550)]
+		for x in range(int(left),int(right)+120,125):
+			ground.append(Vector2(x,545+sin(x*.013)*10))
+		ground.append(Vector2(right+20,bottom+20))
+		ground.append(Vector2(left-20,bottom+20))
+		poly(c,ground,Color("#182c2b"))
+		line(c,Vector2(left+30,550),Vector2(right-30,550),Color("#61806c"),2)
+		for i in range(110):
+			var x = left+fposmod(i*127.0,bounds.size.x)
+			var y = 555+fposmod(i*39.0,maxf(165,bottom-555))
+			c.draw_rect(Rect2(x,y,8+i%8,2),Color("#39483e"))
 
 static func tree(c: CanvasItem, p: Vector2, s: float, col: Color = Color("#24483e")) -> void:
 	c.draw_rect(Rect2(p.x-5*s, p.y-28*s,10*s,31*s),Color("#45473a"))

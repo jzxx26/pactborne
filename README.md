@@ -3,10 +3,10 @@
 An original, offline mobile action RPG in Godot 4. Landscape exploration, a bonded creature, side-view tactical combat, training, healing, and earned elemental mastery.
 
 ## Run
-Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The game has on-screen controls; keyboard: WASD / arrows to move, E to interact, J to strike, K to command the beast, L to evade, Space to guard. 
+Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a drag joystick, contextual interactions, and dedicated action buttons. Keyboard: WASD / arrows to move, E to interact, J to strike, K to command the beast, L to evade, Space to guard (time it before the impact), F11 to toggle desktop fullscreen. 
 
 ## Prototype loop
-Follow the opening story, explore Brackenreach, practice at the arena, visit Master Ivara, and hunt in the Wilds. Return to the lab to study cores and awaken Fire. Continue hunting to build mastery; face the Ember Sentinel once ready. Infirmary restores health and injuries. The personal terminal tracks objectives. Progress is stored on-device.
+Follow the opening story, explore the continuous Brackenreach and Wilds map, cross the bridge, practice at the arena, and visit Master Ivara. Approach visible creatures to challenge them, or avoid combat and search for pickups: twigs, herbs, coins and an occasional core. Nox has zero combat abilities until Fire is awakened. Return to the lab to study cores and awaken Fire. Continue hunting to build mastery; face the Ember Sentinel once ready. Infirmary restores health and injuries. The personal terminal tracks objectives. Progress is stored on-device.
 
 ## Automated builds
 The Actions workflow imports the game, runs a headless smoke test and produces Linux, Windows, and Android builds using Godot 4.8. Download the artifacts from a successful Actions run. On Fedora, unzip the Linux artifact, make the binary executable with `chmod +x Pactborne.x86_64`, then launch it with `./Pactborne.x86_64`. On Windows, unzip and launch Pactborne.exe. On Android, sideload the APK. Debug signing uses a cached development key (not for production); if the cache is reset, uninstall the previous APK before installing the next version, which will remove local saves. Production signing, store deployment, and final art/cinematics are separate milestones.

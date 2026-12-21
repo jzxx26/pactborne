@@ -2,6 +2,8 @@ extends Node2D
 const Art = preload("res://scripts/art.gd")
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
+const World = preload("res://scripts/world.gd")
+const JOY_RADIUS = 76.0
 const GOLD = Color("#deb879")
 const TEXT = Color("#f0e8d5")
 const MINT = Color("#99c9b0")
@@ -9,24 +11,23 @@ const DIM = Color("#a0b6b2")
 const RED = Color("#dc786e")
 const SURFACE = Color("#14252d")
 const DARK = Color("#0d1b24")
-const SITES = [
-	{"name":"Training arena","at":Vector2(235,270),"house":Vector2(178,181),"roof":Color("#8a674f"),"id":"arena","desc":"Practice drills without risking injuries."},
-	{"name":"Research lab","at":Vector2(596,270),"house":Vector2(538,181),"roof":Color("#506f85"),"id":"lab","desc":"Study cores and unlock affinities."},
-	{"name":"Sensei Ivara","at":Vector2(235,515),"house":Vector2(178,428),"roof":Color("#786858"),"id":"mentor","desc":"Learn a timed counter technique."},
-	{"name":"Infirmary","at":Vector2(596,515),"house":Vector2(538,428),"roof":Color("#5c8271"),"id":"heal","desc":"Heal wounds and restore vitality."},
-	{"name":"Wilds gate","at":Vector2(800,345),"house":Vector2(0,0),"roof":Color("#7e7f65"),"id":"wilds","desc":"Track dangerous beasts for cores."}
-]
 const INTRO = [
 	["The Lantern Compact","Beast cores power the cities of Brackenreach. A bond with a spirit creature can change a person's fate.","Yet the most powerful bonds are freely chosen."],
-	["A wounded nightjar","On a journey to restore an old marsh lantern, you find a wounded bird beneath a fallen branch. You stop to help.","The marsh guardian notices your kindness."],
-	["The buried relic","The guardian leads you to a sealed relic in the roots of a great tree. Inside, a tiny obsidian wyrmling stirs.","You name your new companion Nox."],
-	["Two souls, one fate","The academy's assessment returns F-rank. Instead of abandoning Nox, you swear an irreversible soul pledge.","Your strength will grow together. Prove what you can become."]
+	["The serpent’s debt","You spent days searching the forest for a rare herb to heal a wounded young serpent. His mother never forgot your promise.","At last, her son recovered completely."],
+	["The guardian’s gift","The mother serpent entrusts you with an ancient egg found in a chamber without elemental energy. It hatches into a tiny black snake.","You name your new companion Nox."],
+	["Two souls, one fate","The assessment returns F-rank and Null Affinity. Nox is an ordinary, powerless snake, but the absence of a natural affinity leaves its potential unknown.","You establish a pact. Together, you will earn every power."]
 ]
 var model = Progress.new()
 var mode: String = "title"
 var dialogue_index: int = 0
 var elapsed: float = 0
-var hero: Vector2 = Vector2(430, 396)
+var world = World.new()
+var hero: Vector2 = World.SPAWN
+var companion_pos: Vector2 = World.SPAWN + Vector2(-36,20)
+var active_encounter: String = ""
+var joy_index: int = -99
+var joy_value: Vector2 = Vector2.ZERO
+var bounds: Rect2 = Rect2(0,0,1280,720)
 var duel
 var round_kind: String = ""
 var result_text: String = ""
@@ -40,29 +41,47 @@ var player_face: float = 1
 var walk_time: float = 0
 
 func _ready() -> void:
+	update_layout()
 	model.load_save()
+	if not model.location.is_empty():
+		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
+	companion_pos = hero + Vector2(-36,20)
 	set_process(true)
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	update_layout()
 	elapsed += delta
 	toast_time = maxf(0, toast_time - delta)
 	if mode == "hub":
+		world.step(delta)
 		var axis = Vector2(_axis(KEY_D, KEY_A, KEY_RIGHT, KEY_LEFT, "right", "left"), _axis(KEY_S, KEY_W, KEY_DOWN, KEY_UP, "down", "up"))
+		if axis.length() > 1: axis = axis.normalized()
+		if joy_value.length() > .08: axis = joy_value
 		if axis.length() > 0:
-			hero += axis.normalized() * 232 * delta
-			hero = hero.clamp(Vector2(100,154),Vector2(858,573))
-			player_face = signf(axis.x) if axis.x != 0 else player_face
+			hero = world.move(hero,axis * 282 * minf(delta,.065))
+			player_face = signf(axis.x) if absf(axis.x)>.05 else player_face
 			walk_time += delta
+		var follow = hero + Vector2(-player_face*38,19)
+		companion_pos = companion_pos.lerp(follow,minf(delta*5,1))
 	elif mode == "fight" and duel != null:
 		duel.guard = Input.is_physical_key_pressed(KEY_SPACE) or _held("guard")
-		duel.move_axis(_axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left"), delta)
-		duel.step(delta)
+		var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
+		if absf(joy_value.x)>.08: axis = joy_value.x
+		duel.move_axis(axis, minf(delta,.065))
+		duel.step(minf(delta,.065))
 		if duel.result != 0:
-			result_text = model.reward(round_kind, duel.result == 1, int(duel.hp), duel.casts)
-			save_game()
-			mode = "result"
+			finish_duel(duel.result == 1)
 	queue_redraw()
+
+func update_layout() -> void:
+	var size = get_viewport_rect().size
+	var offset=(size-Vector2(1280,720))*.5
+	position=offset
+	bounds=Rect2(-offset,size)
+
+func joy_center() -> Vector2:
+	return Vector2(bounds.position.x+125,bounds.end.y-130)
 
 func _axis(positive: int, negative: int, positive2: int, negative2: int, p: String, n: String) -> float:
 	return float(int(Input.is_physical_key_pressed(positive) or Input.is_physical_key_pressed(positive2) or _held(p)) - int(Input.is_physical_key_pressed(negative) or Input.is_physical_key_pressed(negative2) or _held(n)))
@@ -73,14 +92,20 @@ func _held(action: String) -> bool:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			_press_at(event.position, event.index)
+			_press_at(to_local(event.position), event.index)
 		else:
 			holds.erase(event.index)
+			if joy_index == event.index: reset_joy()
+	elif event is InputEventScreenDrag:
+		if event.index == joy_index: update_joy(to_local(event.position))
+	elif event is InputEventMouseMotion:
+		if joy_index == -1: update_joy(to_local(event.position))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != -1:
 		if event.pressed:
-			_press_at(event.position, -1)
+			_press_at(to_local(event.position), -1)
 		else:
 			mouse_hold = ""
+			if joy_index == -1: reset_joy()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_E, KEY_ENTER:
@@ -94,11 +119,27 @@ func _input(event: InputEvent) -> void:
 				if mode == "fight": dispatch("command")
 			KEY_L:
 				if mode == "fight": dispatch("evade")
+			KEY_F11:
+				if not OS.has_feature("mobile"):
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 			KEY_ESCAPE:
-				if mode == "hub": mode = "title"
-				elif mode in ["arena","lab","mentor","heal","wilds","terminal","result"]: dispatch("return")
+				if mode == "hub": dispatch("title")
+				elif mode in ["arena","lab","mentor","heal","terminal","result"]: dispatch("return")
+
+func update_joy(pos: Vector2) -> void:
+	var v = (pos-joy_center())/JOY_RADIUS
+	joy_value = v.limit_length(1.0)
+	if joy_value.length()<.12: joy_value = Vector2.ZERO
+
+func reset_joy() -> void:
+	joy_index = -99
+	joy_value = Vector2.ZERO
 
 func _press_at(pos: Vector2, index: int) -> void:
+	if mode in ["hub","fight"] and pos.distance_to(joy_center()) <= JOY_RADIUS+24 and joy_index == -99:
+		joy_index = index
+		update_joy(pos)
+		return
 	for i in range(hits.size()-1,-1,-1):
 		var h = hits[i]
 		if h.rect.has_point(pos):
@@ -110,7 +151,12 @@ func _press_at(pos: Vector2, index: int) -> void:
 				dispatch(h.action)
 			return
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] and model.stage>0:
+		save_game()
+
 func save_game() -> void:
+	model.location = {"x":hero.x,"y":hero.y}
 	model.save()
 
 func notify(msg: String) -> void:
@@ -118,19 +164,45 @@ func notify(msg: String) -> void:
 	toast_time = 3.5
 
 func near_site() -> Dictionary:
-	var closest: Dictionary = {}
-	var dist = 96.0
-	for site in SITES:
-		var d = hero.distance_to(site.at)
-		if d < dist:
-			closest = site
-			dist = d
-	return closest
+	return world.near(hero,model.looted,model.stage)
+
+func interact_world() -> void:
+	var site = near_site()
+	if site.is_empty():
+		notify("Approach a building, creature or collectible.")
+		return
+	reset_joy()
+	match site.type:
+		"facility":
+			mode = site.id
+		"pickup":
+			var msg = model.collect(site.id,site.kind)
+			save_game()
+			notify(msg)
+		"encounter":
+			if site.kind=="Ember Sentinel" and (not model.fire or model.mastery<10):
+				notify("The Sentinel is too strong. Awaken Fire and reach mastery 10.")
+				return
+			if model.hp<20:
+				notify("Too injured for this encounter. Visit the infirmary.")
+				return
+			start_duel(site.kind,site.id)
+
+func finish_duel(won: bool) -> void:
+	result_text = model.reward(round_kind,won,int(duel.hp),duel.casts)
+	world.mark_encounter(active_encounter,won)
+	if not won and round_kind!="Training":
+		hero = World.SITES[3].at+Vector2(0,45)
+		companion_pos = hero+Vector2(-35,15)
+	active_encounter = ""
+	reset_joy()
+	save_game()
+	mode = "result"
 
 func objective() -> String:
 	if model.training == 0: return "Win a training bout at the arena."
 	if not model.counter: return "Learn Ivara's counter technique."
-	if model.cores < 2 and not model.fire: return "Hunt two Thornbacks in the Wilds."
+	if model.cores < 2 and not model.fire: return "Explore the Wilds. Find cores and defeat a beast."
 	if not model.studied: return "Analyze an ember core in the lab."
 	if not model.fire: return "Awaken Fire at the research station."
 	if model.mastery < 10: return "Practice Fire in training or hunts (mastery 10)."
@@ -141,6 +213,9 @@ func dispatch(action: String) -> void:
 	match action:
 		"new":
 			model = Progress.new()
+			world = World.new()
+			hero = World.SPAWN
+			companion_pos = hero+Vector2(-36,20)
 			mode = "intro"
 			dialogue_index = 0
 		"continue":
@@ -155,20 +230,18 @@ func dispatch(action: String) -> void:
 			mode = "hub"
 			holds.clear()
 			mouse_hold = ""
+			reset_joy()
 		"interact":
-			var site = near_site()
-			if site.is_empty(): notify("Approach a marked building to interact.")
-			else: mode = site.id
-		"terminal": mode = "terminal"
+			interact_world()
+		"terminal":
+			reset_joy()
+			mode = "terminal"
 		"train": start_duel("Training")
-		"hunt": start_duel("Thornback")
-		"boss":
-			if model.fire and model.mastery >= 10: start_duel("Ember Sentinel")
 		"learn":
 			if model.training >= 1 and not model.counter:
 				model.counter = true
 				save_game()
-				notify("Counter learned. Hold guard to punish an incoming strike.")
+				notify("Counter learned. Time your guard just before impact.")
 		"study":
 			if model.cores >= 1 and not model.studied:
 				model.studied = true
@@ -195,13 +268,16 @@ func dispatch(action: String) -> void:
 		"retreat":
 			if mode == "fight":
 				duel.result = -1
-				result_text = model.reward(round_kind,false,int(duel.hp),duel.casts)
-				save_game()
-				mode = "result"
-		"title": mode = "title"
+				finish_duel(false)
+		"title":
+			save_game()
+			reset_joy()
+			mode = "title"
 	queue_redraw()
 
-func start_duel(kind: String) -> void:
+func start_duel(kind: String, encounter_id: String = "") -> void:
+	active_encounter = encounter_id
+	reset_joy()
 	round_kind = kind
 	duel = Duel.new(model,kind)
 	mode = "fight"
@@ -244,7 +320,7 @@ func button(r: Rect2, label: String, action: String, primary: bool = false, enab
 	hits.append({"rect":r,"action":action,"enabled":enabled})
 
 func heading(kicker: String, title: String, sub: String) -> void:
-	draw_rect(Rect2(0,0,1280,88),DARK)
+	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,88-bounds.position.y)),DARK)
 	tx(Vector2(30,28),kicker,15,GOLD)
 	tx(Vector2(30,65),title,33)
 	tx(Vector2(420,51),sub,19,DIM)
@@ -264,11 +340,11 @@ func _draw() -> void:
 		ct(Vector2(640,679),toast,20)
 
 func draw_title() -> void:
-	Art.sky(self,elapsed)
-	draw_rect(Rect2(0,0,650,720),Color(0.026,0.058,0.075,.83))
+	Art.sky(self,elapsed,false,bounds)
+	draw_rect(Rect2(bounds.position,Vector2(650-bounds.position.x,bounds.size.y)),Color(0.026,0.058,0.075,.83))
 	for i in range(3):
 		draw_arc(Vector2(950,356),205+i*13,0,TAU,120,Color(0.84,0.70,0.44,.19-i*.04),1.4,true)
-	Art.serpent(self,Vector2(945,416),4.15,elapsed*.24,true)
+	Art.serpent(self,Vector2(945,416),4.15,elapsed*.24,false)
 	Art.fighter(self,Vector2(690,571),1,elapsed,0,false,0,1.30)
 	tx(Vector2(62,92),"A STORY OF SOULS AND ASCENSION",17,GOLD)
 	tx(Vector2(55,197),"PACTBORNE",70)
@@ -280,18 +356,19 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.1.0",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.0",16,DIM)
 
 func draw_intro() -> void:
-	Art.sky(self,elapsed)
+	Art.sky(self,elapsed,false,bounds)
 	Art.fighter(self,Vector2(958,515),-1,elapsed,0,false,0,1.8)
 	if dialogue_index == 0:
 		for x in [710,850,1010,1130]:
 			Art.building(self,Vector2(x,345),90,100,Color("#41706e"))
 	elif dialogue_index == 1:
 		Art.tree(self,Vector2(1130,550),2.1)
-		draw_circle(Vector2(816,500),14,Color("#d3c1a6"))
-		Art.poly(self,[Vector2(809,490),Vector2(790,474),Vector2(811,501)],Color("#ad977f"))
+		Art.serpent(self,Vector2(1090,508),1.35,elapsed*.3,false,-1)
+		Art.serpent(self,Vector2(813,526),.53,elapsed*.2,false,1)
+		draw_circle(Vector2(846,520),5,Color("#b6d489"))
 	elif dialogue_index == 2:
 		draw_circle(Vector2(780,450),55,Color("#25434a"))
 		draw_arc(Vector2(780,450),48,0,TAU,40,GOLD,2,true)
@@ -306,65 +383,79 @@ func draw_intro() -> void:
 	text_wrap(Vector2(62,426),INTRO[dialogue_index][2],550,23,MINT,32)
 	button(Rect2(62,520,550,56),"Continue" if dialogue_index < 3 else "Enter Brackenreach","next",true)
 
+func draw_joystick() -> void:
+	var JOY = joy_center()
+	draw_circle(JOY,JOY_RADIUS+6,Color(.025,.07,.09,.52))
+	draw_arc(JOY,JOY_RADIUS,0,TAU,64,Color(.73,.82,.77,.52),2,true)
+	for v in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+		Art.line(self,JOY+v*59,JOY+v*68,Color(.8,.87,.85,.65),3)
+	var knob = JOY+joy_value*49
+	draw_circle(knob,31,Color(.65,.8,.75,.28))
+	draw_arc(knob,31,0,TAU,44,Color(.79,.88,.81,.8),2,true)
+
+func draw_minimap() -> void:
+	var r=Rect2(bounds.end.x-245,bounds.position.y+98,221,135)
+	panel(r,Color(.035,.09,.10,.9),Color("#81917b"),9)
+	var map=Rect2(r.position+Vector2(10,10),r.size-Vector2(20,20))
+	var scale_vec=map.size/World.SIZE
+	draw_rect(map,Color("#324d3c"))
+	draw_rect(Rect2(map.position+Vector2(1260,0)*scale_vec,Vector2(145,World.SIZE.y)*scale_vec),Color("#4b707c"))
+	draw_rect(Rect2(map.position+Vector2(1240,780)*scale_vec,Vector2(180,140)*scale_vec),Color("#d2c094"))
+	for site in World.SITES:
+		draw_rect(Rect2(map.position+site.at*scale_vec-Vector2(3,3),Vector2(6,6)),GOLD)
+	for obj in World.ENCOUNTERS:
+		if world.encounter_available(obj.id) and not (obj.id=="sentinel" and model.stage>=4):
+			draw_circle(map.position+world.encounter_position(obj)*scale_vec,2.5,RED)
+	draw_circle(map.position+hero*scale_vec,5,Color("#fff2c5"))
+	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
+
+func draw_world_player(p:Vector2) -> void:
+	var step=sin(walk_time*18.0)*4.0 if joy_value.length()>.1 or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_D) else 0.0
+	draw_circle(p+Vector2(0,7),17,Color(.02,.06,.07,.55))
+	Art.line(self,p+Vector2(-7,-3),p+Vector2(-8,8+step),Color("#19292b"),8)
+	Art.line(self,p+Vector2(7,-3),p+Vector2(8,8-step),Color("#19292b"),8)
+	Art.poly(self,[p+Vector2(-13,-25),p+Vector2(13,-25),p+Vector2(16,1),p+Vector2(-16,1)],Color("#526e68"))
+	draw_rect(Rect2(p-Vector2(9,38),Vector2(18,17)),Color("#d7b18a"))
+	draw_rect(Rect2(p-Vector2(11,42),Vector2(22,9)),Color("#202d32"))
+	Art.line(self,p+Vector2(player_face*13,-11),p+Vector2(player_face*25,-32),Color("#e1d4a9"),4)
+	draw_rect(Rect2(p-Vector2(13,6),Vector2(26,4)),Color("#be9e67"))
+
 func draw_hub() -> void:
-	Art.map_ground(self)
-	panel(Rect2(10,95,890,502),Color(0,0,0,0),Color("#6f8071"),6)
-	for site in SITES:
-		if site.id != "wilds":
-			Art.building(self,site.house,114,74,site.roof)
-		else:
-			draw_rect(Rect2(766,300,15,67),Color("#87927c"))
-			draw_rect(Rect2(829,300,15,67),Color("#87927c"))
-			Art.line(self,Vector2(773,300),Vector2(836,300),Color("#bab7a1"),8)
-			draw_arc(Vector2(805,306),33,PI,TAU,34,Color("#c7b994"),6,true)
-		var p: Vector2 = site.at
-		draw_circle(p,14,Color(0.13,0.22,0.24,.9))
-		draw_arc(p,13,0,TAU,25,GOLD,2,true)
-		draw_circle(p,4,GOLD)
-		panel(Rect2(p.x-83,p.y+21,166,26),Color(.05,.11,.13,.91),Color("#667b6c"),4)
-		ct(p+Vector2(0,40),site.name,15)
-	# Player and moving companion, top-down miniature.
-	draw_circle(hero+Vector2(0,7),12,Color(.05,.12,.12,.6))
-	draw_rect(Rect2(hero-Vector2(7,14),Vector2(14,23)),Color("#bca778"))
-	draw_rect(Rect2(hero-Vector2(6,21),Vector2(12,10)),Color("#dbb38c"))
-	draw_rect(Rect2(hero-Vector2(7,24),Vector2(14,7)),Color("#263e40"))
-	Art.line(self,hero+Vector2(1,-2),hero+Vector2(15*player_face,11),Color("#d6d9c6"),3)
-	var trail = hero+Vector2(-22*player_face,14+sin(elapsed*4)*3)
-	Art.serpent(self,trail,.33,elapsed,model.fire,player_face)
-	draw_rect(Rect2(0,0,1280,88),DARK)
-	tx(Vector2(27,28),"LANTERN COMPACT  /  DISTRICT 01",15,GOLD)
-	tx(Vector2(27,64),"Brackenreach",34)
-	button(Rect2(1095,18,157,52),"Menu","title")
-	tx(Vector2(680,41),"HP  %d / %d" % [model.hp,model.max_hp()],19)
-	Art.bar(self,Rect2(680,50,180,10),float(model.hp)/model.max_hp(),MINT)
-	tx(Vector2(885,50),"%d cores   %d coins" % [model.cores,model.coins],19,GOLD)
-	panel(Rect2(913,102,339,494),SURFACE,Color("#607d70"))
-	tx(Vector2(935,139),"CURRENT OBJECTIVE",15,GOLD)
-	text_wrap(Vector2(935,179),objective(),291,24,TEXT,31)
-	Art.line(self,Vector2(935,245),Vector2(1230,245),Color("#46615d"),1)
-	tx(Vector2(935,282),"NOX",26)
-	tx(Vector2(935,308),"Obsidian wyrmling  ·  %s rank" % ("E" if model.fire else "F"),18,DIM)
-	Art.serpent(self,Vector2(1083,377),1.2,elapsed,model.fire)
-	tx(Vector2(935,430),"Bond resonance   %d" % model.bond,19)
-	Art.bar(self,Rect2(935,441,295,12),model.bond/100.0,MINT)
-	tx(Vector2(935,480),"Fire mastery  %s" % ("%d / 100" % model.mastery if model.fire else "Locked"),19)
-	Art.bar(self,Rect2(935,490,295,12),model.mastery/100.0,Color("#e48c54"))
-	button(Rect2(935,524,295,52),"Personal terminal","terminal")
-	var site = near_site()
-	button(Rect2(30,610,70,72),"LEFT","left")
-	button(Rect2(108,610,70,72),"RIGHT","right")
-	button(Rect2(186,610,70,72),"UP","up")
-	button(Rect2(264,610,70,72),"DOWN","down")
-	if not site.is_empty():
-		tx(Vector2(365,633),site.name,22,GOLD)
-		text_wrap(Vector2(365,661),site.desc,550,18,DIM,24)
+	var cam=world.camera(hero,bounds.size)
+	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds)
+	Art.serpent(self,companion_pos-cam+bounds.position,.46,elapsed,model.fire,player_face)
+	draw_world_player(hero-cam+bounds.position)
+	world.foreground(self,cam,hero,bounds)
+	# Compact HUD leaves the scenery unobstructed.
+	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
+	tx(bounds.position+Vector2(36,44),"BRACKENREACH" if hero.x<1260 else "THE WILDS",20,GOLD)
+	tx(bounds.position+Vector2(36,69),"HP %d / %d" % [model.hp,model.max_hp()],18)
+	Art.bar(self,Rect2(bounds.position+Vector2(36,78),Vector2(170,12)),float(model.hp)/model.max_hp(),MINT)
+	tx(bounds.position+Vector2(221,69),"%d cores  ·  %d coins" % [model.cores,model.coins],18,GOLD)
+	panel(Rect2(420,18,590,78),Color(.035,.09,.10,.91),Color("#58756b"),9)
+	tx(Vector2(439,42),"CURRENT OBJECTIVE",15,GOLD)
+	text_wrap(Vector2(439,68),objective(),550,20,TEXT,25)
+	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
+	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
+	draw_minimap()
+	draw_joystick()
+	var item=near_site()
+	if not item.is_empty():
+		panel(Rect2(406,540,468,80),Color(.025,.07,.09,.9),Color("#8c9674"),9)
+		ct(Vector2(640,570),item.name,23,GOLD)
+		var label = "Collect" if item.type=="pickup" else ("Challenge" if item.type=="encounter" else "Enter")
+		ct(Vector2(640,598),item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find."),18,DIM)
+		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),label+"  [E]","interact",true)
 	else:
-		tx(Vector2(365,648),"Walk to a marked building to interact.",20,DIM)
-	button(Rect2(1010,612,242,69),"Interact  [E]","interact",true,not site.is_empty())
+		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),"Interact  [E]","interact",false,false)
+	tx(Vector2(bounds.position.x+38,bounds.end.y-27),"Drag to move",17,TEXT)
+	if hero.x<1200 and model.cores<2 and model.training>0:
+		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
+		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
 
 func draw_facility() -> void:
-	Art.sky(self,elapsed,true)
-	draw_rect(Rect2(0,88,1280,632),Color(0.025,0.06,0.09,.67))
+	Art.sky(self,elapsed,true,bounds)
+	draw_rect(Rect2(bounds.position.x,88,bounds.size.x,bounds.end.y-88),Color(0.025,0.06,0.09,.67))
 	panel(Rect2(40,117,785,561),Color(.064,.126,.15,.96),Color("#60766d"))
 	panel(Rect2(851,117,389,561),Color(.07,.133,.16,.96),Color("#60766d"))
 	match mode:
@@ -378,7 +469,7 @@ func draw_facility() -> void:
 		"mentor":
 			heading("BRACKENREACH / FACILITY","Master Ivara","The blade is an extension of intent.")
 			tx(Vector2(74,174),"Counter technique",35)
-			text_wrap(Vector2(74,224),"A trained summoner can punish an attack while guarding. Win a practice bout, then learn the counter. Successful blocks will also damage your opponent.",700,24,DIM,34)
+			text_wrap(Vector2(74,224),"A trained summoner can punish an attack by guarding just before impact. Holding guard drains stamina. Heavy attacks break guards; evade those.",700,24,DIM,34)
 			Art.fighter(self,Vector2(410,510),1,elapsed,0,true,0,1.85)
 			button(Rect2(74,594,714,60),"Technique mastered" if model.counter else "Learn counter  ·  1 arena win","learn",true,model.training>=1 and not model.counter)
 		"lab":
@@ -397,16 +488,6 @@ func draw_facility() -> void:
 			Art.bar(self,Rect2(74,383,681,20),model.hp/float(model.max_hp()),MINT)
 			tx(Vector2(74,443),"Injuries:  %d" % model.injury,24,RED if model.injury else MINT)
 			button(Rect2(74,594,714,60),"Receive treatment","restore",true,model.hp<100 or model.injury>0)
-		"wilds":
-			heading("BRACKENREACH / EXPLORATION","The Wilds","Hunt creatures and recover their cores.")
-			tx(Vector2(74,170),"Thornback",31)
-			text_wrap(Vector2(74,211),"A territorial beast. Close the distance, watch its wind-up and defend. Reward: one core, gold, and bond resonance.",695,22,DIM,30)
-			Art.enemy(self,Vector2(680,317),-1,elapsed,false,0,0,false)
-			button(Rect2(74,323,492,53),"Track Thornback","hunt",true)
-			Art.line(self,Vector2(74,395),Vector2(790,395),Color("#566a64"),1)
-			tx(Vector2(74,443),"Ember Sentinel",31)
-			text_wrap(Vector2(74,481),"An ancient guardian. Requires Fire and mastery level 10. Defeat it to complete the first expedition.",627,22,DIM,30)
-			button(Rect2(74,594,714,58),"Challenge Sentinel  ·  Fire mastery 10","boss",true,model.fire and model.mastery>=10 and model.hp>=30)
 		"terminal":
 			heading("BRACKENREACH / PERSONAL","Summoner terminal","Offline mission and progress tracker")
 			tx(Vector2(74,170),"Active mission",33)
@@ -415,6 +496,7 @@ func draw_facility() -> void:
 			text_wrap(Vector2(74,373),"Ivara: Your bond cannot be measured by the initial rank alone. Practice, analyze what you recover, and make every expedition count.",710,24,DIM,34)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
 			tx(Vector2(74,576),"Training victories: %d" % model.training,23)
+			tx(Vector2(74,618),"Satchel: %d twigs · %d Wildleaf herbs" % [int(model.inventory.get("twig",0)),int(model.inventory.get("herb",0))],22,MINT)
 	draw_stats()
 
 func draw_stats() -> void:
@@ -430,7 +512,7 @@ func draw_stats() -> void:
 		tx(Vector2(1212-w,403+39*i),row[1],20,TEXT)
 
 func draw_awakening() -> void:
-	Art.sky(self,elapsed)
+	Art.sky(self,elapsed,false,bounds)
 	var p = Vector2(640,318)
 	for i in range(7):
 		draw_arc(p,70+i*23,elapsed*.6+i,elapsed*.6+i+TAU*.85,80,Color(1,.56,.23,.4-i*.035),3,true)
@@ -446,12 +528,14 @@ func draw_awakening() -> void:
 
 func draw_fight() -> void:
 	if duel == null: return
-	Art.sky(self,elapsed,true)
-	draw_rect(Rect2(0,0,1280,100),Color(0.04,0.1,0.13,.93))
+	Art.sky(self,elapsed,true,bounds)
+	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,100-bounds.position.y)),Color(0.04,0.1,0.13,.93))
 	tx(Vector2(28,29),"SUMMONER",16,GOLD)
 	tx(Vector2(28,55),"%d / %d HP" % [maxi(0,int(duel.hp)),int(duel.max_hp)],21)
 	Art.bar(self,Rect2(28,66,415,19),duel.hp/duel.max_hp,MINT)
 	Art.bar(self,Rect2(28,91,415,8),duel.stamina/100.0,Color("#d2b86d"))
+	if duel.warning>0:
+		Art.bar(self,Rect2(520,178,240,8),duel.warning/(1.04 if duel.heavy else .82),RED if duel.heavy else GOLD)
 	ct(Vector2(640,37),round_kind.to_upper(),25)
 	ct(Vector2(640,67),"FIELD COMBAT" if round_kind!="Training" else "PRACTICE",15,DIM)
 	tx(Vector2(841,55),"Opponent  %d / %d" % [maxi(0,int(duel.enemy_hp)),int(duel.enemy_max)],22)
@@ -462,7 +546,7 @@ func draw_fight() -> void:
 	draw_circle(p+Vector2(0,4),33,Color(0,0,0,.24))
 	draw_circle(e+Vector2(0,4),50,Color(0,0,0,.24))
 	Art.fighter(self,p,f,elapsed,duel.swing,duel.guard,duel.hit_flash,1.0)
-	Art.serpent(self,p+Vector2(-53*f,-6),.83,elapsed,duel.fire,f)
+	Art.serpent(self,p+Vector2(-65*f,-6),.83,elapsed if duel.fire else 0,duel.fire,f)
 	Art.enemy(self,e,-f,elapsed,round_kind=="Ember Sentinel",maxf(0,duel.warning),duel.enemy_flash,round_kind=="Training")
 	if duel.cast > 0:
 		var v = p+Vector2(0,-36)
@@ -470,18 +554,19 @@ func draw_fight() -> void:
 		Art.line(self,v,target,Color(1,.47,.17,.4),20 if duel.fire else 5)
 		Art.line(self,v,target,Color("#ffc577"),5 if duel.fire else 2)
 	if duel.notice_time > 0:
-		panel(Rect2(417,119,446,48),Color(.07,.13,.15,.9),Color("#6c8173"))
+		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,20,RED if duel.warning>0 else TEXT)
-	button(Rect2(25,612,116,78),"LEFT","left")
-	button(Rect2(153,612,116,78),"RIGHT","right")
-	button(Rect2(288,626,129,61),"GUARD","guard")
-	button(Rect2(430,626,129,61),"EVADE","evade",false,duel.stamina>=25)
-	button(Rect2(721,612,160,78),"COMMAND" if not duel.fire else "EMBER","command",false,duel.spell_cd<=0 and duel.stamina>=18)
-	button(Rect2(895,612,160,78),"STRIKE","strike",true,duel.attack_cd<=0 and duel.stamina>=12)
-	button(Rect2(1071,612,181,78),"RETREAT","retreat")
+	draw_joystick()
+	button(Rect2(bounds.position.x+240,bounds.end.y-110,130,80),"GUARD","guard")
+	button(Rect2(bounds.position.x+384,bounds.end.y-110,130,80),"EVADE","evade",false,duel.stamina>=25 and duel.evade<=0)
+	button(Rect2(bounds.end.x-660,bounds.end.y-110,174,80),"EMBER" if duel.fire else "NO AFFINITY","command",false,duel.fire and duel.spell_cd<=0 and duel.stamina>=22 and not duel.guard and duel.evade<=0)
+	button(Rect2(bounds.end.x-468,bounds.end.y-110,195,80),"STRIKE","strike",true,duel.attack_cd<=0 and duel.stamina>=16 and not duel.guard and duel.evade<=0)
+	button(Rect2(bounds.end.x-253,bounds.end.y-110,225,80),"RETREAT","retreat")
+	if not duel.fire:
+		ct(Vector2(bounds.end.x-572,bounds.end.y-123),"Companion cannot fight yet",16,DIM)
 	if mode == "result":
 		hits.clear()
-		draw_rect(Rect2(0,0,1280,720),Color(.02,.05,.07,.75))
+		draw_rect(bounds,Color(.02,.05,.07,.75))
 		panel(Rect2(305,170,670,380),SURFACE,GOLD)
 		ct(Vector2(640,232),"VICTORY" if duel.result==1 else "RETREATED",45,GOLD if duel.result==1 else RED)
 		ct(Vector2(640,272),round_kind,24,DIM)

@@ -20,6 +20,9 @@ var fire: bool:
 var counter: bool = false
 var studied: bool = false
 var blade: int = 1
+var looted: Dictionary = {}
+var inventory: Dictionary = {}
+var location: Dictionary = {}
 
 func max_hp() -> int:
 	return max(50, 100 - injury * 10)
@@ -30,7 +33,7 @@ func save() -> void:
 		f.store_string(JSON.stringify(snapshot()))
 
 func snapshot() -> Dictionary:
-	return {"version": 1, "stage": stage, "hp": hp, "injury": injury, "cores": cores, "coins": coins, "affinity_mastery": affinity_mastery, "bond": bond, "training": training, "victories": victories,  "counter": counter, "studied": studied, "blade": blade}
+	return {"version": 1, "stage": stage, "hp": hp, "injury": injury, "cores": cores, "coins": coins, "affinity_mastery": affinity_mastery, "bond": bond, "training": training, "victories": victories,  "counter": counter, "studied": studied, "blade": blade, "looted": looted, "inventory": inventory, "location": location}
 
 func load_save() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -90,3 +93,22 @@ func upgrade() -> bool:
 	coins -= 25
 	blade += 1
 	return true
+
+func collect(id: String, kind: String) -> String:
+	if looted.has(id):
+		return ""
+	looted[id] = true
+	match kind:
+		"core":
+			cores += 1
+			return "Found a beast core!"
+		"coins":
+			coins += 15
+			return "Found 15 coins."
+		"twig":
+			inventory["twig"] = int(inventory.get("twig",0)) + 1
+			return "Collected a weathered twig."
+		"herb":
+			inventory["herb"] = int(inventory.get("herb",0)) + 1
+			return "Collected a Wildleaf herb."
+	return ""
