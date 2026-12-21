@@ -2,6 +2,7 @@ extends RefCounted
 ## Timing-based side-view combat. Nox has absolutely no combat abilities until
 ## awakening Fire. Guard, evade, stamina and attack recovery are independent.
 var kind: String
+var beast_name: String
 var hp: float
 var max_hp: float
 var enemy_hp: float
@@ -33,8 +34,48 @@ var attack_count: int = 0
 var notice: String = "Close in. Watch for the enemy's wind-up."
 var notice_time: float = 3.5
 
+# Presentation-only state. No damage, cooldown or collision depends on it.
+var effects: Array[Dictionary] = []
+var strike_index: int = 0
+var player_stride: float = 0.0
+var enemy_stride: float = 0.0
+var player_moving: bool = false
+var enemy_moving: bool = false
+var dodge_origin: float = 320.0
+var dodge_face: float = 1.0
+var enemy_impact: float = 0.0
+var impact_heavy: bool = false
+var impact_face: float = -1.0
+var cast_origin: float = 0.0
+var cast_target: float = 0.0
+var cast_face: float = 1.0
+var cast_hit: bool = false
+
+func _effect(kind_id: String, x: float, amount: float = 0.0, face: float = 1.0) -> void:
+	effects.append({"kind":kind_id, "x":x, "amount":amount, "face":face, "age":0.0})
+	if effects.size() > 16: effects.pop_front()
+
+func advance_visuals(delta: float) -> void:
+	enemy_impact = maxf(0.0,enemy_impact-delta)
+	for i in range(effects.size()-1,-1,-1):
+		effects[i].age += delta
+		if effects[i].age >= .82: effects.remove_at(i)
+
+func visual_player_x() -> float:
+	if evade <= 0.0: return player_x
+	var progress = clampf((.38-evade)/.25,0.0,1.0)
+	return lerpf(dodge_origin,player_x,smoothstep(0.0,1.0,progress))
+
+func advance_result_visuals(delta: float) -> void:
+	advance_visuals(delta)
+	for prop in ["swing","cast","evade","hit_flash","enemy_flash","notice_time","recovering"]:
+		set(prop,maxf(0.0,get(prop)-delta))
+	player_moving = false
+	enemy_moving = false
+
 func _init(p, opponent: String) -> void:
 	kind = opponent
+	beast_name=p.display_beast()
 	max_hp = p.max_hp() if kind != "Training" else 100.0
 	hp = p.hp if kind != "Training" else 100.0
 	enemy_max = 105.0 if kind == "Training" else (290.0 if kind == "Ember Sentinel" else 145.0)
@@ -49,12 +90,15 @@ func direction() -> float:
 
 func move_axis(axis: float, delta: float) -> void:
 	if result != 0: return
+	var before = player_x
 	var velocity = 240.0
 	if guard: velocity = 95.0
 	if attack_windup > 0 or swing>0: velocity=80.0
 	player_x = clampf(player_x + axis*velocity*delta,85,1195)
 	if absf(player_x-enemy_x)<78:
 		player_x=clampf(enemy_x-direction()*78,85,1195)
+	player_moving = absf(player_x-before)>.05
+	player_stride += absf(player_x-before)/16.0
 
 func attack() -> void:
 	if attack_cd > 0 or stamina < 16 or result != 0 or evade>0 or guard: return
@@ -62,6 +106,7 @@ func attack() -> void:
 	attack_cd = .67
 	attack_windup = .19
 	swing = .38
+	strike_index += 1
 
 func dodge(axis: float = 0.0) -> void:
 	if evade > 0 or stamina < 25 or result != 0: return
@@ -92,22 +137,31 @@ func dodge(axis: float = 0.0) -> void:
 				destination = player_x
 		elif absf(destination-enemy_x)<78.0:
 			destination = enemy_x-facing*78.0
+	dodge_origin = player_x
+	dodge_face = roll_dir
 	player_x = destination
+	_effect("dodge",dodge_origin,0.0,roll_dir)
 	notice="Evade"
 	notice_time=.8
 
 func command() -> void:
 	# Also enforced in the simulation, not merely the button.
 	if not fire:
-		notice="Nox has no combat affinity yet."
+		notice="%s has no combat affinity yet." % beast_name
 		notice_time=1.6
 		return
 	if spell_cd>0 or stamina<22 or result!=0 or evade>0 or guard: return
 	spell_cd=3.2
 	stamina-=22
 	cast=.45
-	if absf(player_x-enemy_x)<=480:
-		enemy_hp-=23+mini(mastery,50)*.75
+	cast_origin=player_x
+	cast_face=direction()
+	cast_hit=absf(player_x-enemy_x)<=480
+	cast_target=enemy_x if cast_hit else clampf(player_x+cast_face*480.0,85.0,1195.0)
+	if cast_hit:
+		var damage = 23+mini(mastery,50)*.75
+		enemy_hp-=damage
+		_effect("fire",enemy_x,damage,cast_face)
 		enemy_flash=.24
 		casts+=1
 		notice="Ember command!"
@@ -123,6 +177,7 @@ func _land_strike() -> void:
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
+		_effect("strike",enemy_x,damage,direction())
 		enemy_flash=.18
 		notice="Punish the opening!" if recovering>0 else ("Armored · wait for an opening" if kind!="Training" else "Clean strike!")
 	else:
@@ -131,6 +186,9 @@ func _land_strike() -> void:
 
 func step(delta: float) -> void:
 	if result!=0:return
+	advance_visuals(delta)
+	var previous_enemy_x = enemy_x
+	enemy_moving=false
 	if guard:
 		guard_time+=delta
 		stamina=maxf(0,stamina-delta*7)
@@ -155,6 +213,10 @@ func step(delta: float) -> void:
 	if warning>0:
 		warning-=delta
 		if warning<=0:
+			enemy_impact=.32
+			impact_heavy=heavy
+			impact_face=-direction()
+			_effect("enemy_swing",enemy_x,0.0,impact_face)
 			var reach=225.0 if heavy else 165.0
 			if absf(player_x-enemy_x)<reach and evade<=0:
 				var damage=27.0 if kind=="Ember Sentinel" else (12.0 if kind=="Training" else 22.0)
@@ -165,20 +227,25 @@ func step(delta: float) -> void:
 					stamina-=18
 					if guard_time<=.33:
 						damage=0
+						_effect("perfect_guard",player_x,0.0,direction())
 						notice="Perfect guard!"
 						if counter:
 							enemy_hp-=14+blade*2
+							_effect("counter",enemy_x,14+blade*2,direction())
 							enemy_flash=.2
 							notice="Perfect counter!"
 					else:
 						damage*=.40
+						_effect("block",player_x,0.0,direction())
 						notice="Blocked · time your guard later."
 				else:
 					notice="Hit! Read the wind-up."
 				hp-=damage
+				if damage>0: _effect("hurt",player_x,damage,-direction())
 				hit_flash=.25 if damage>0 else 0
 				notice_time=1.4
 			else:
+				_effect("miss",player_x,0.0,direction())
 				notice="Dodged! Punish the opening."
 				notice_time=1.0
 			recovering=.95 if heavy else .63
@@ -195,3 +262,6 @@ func step(delta: float) -> void:
 			warning=1.04 if heavy else (.63 if kind=="Ember Sentinel" else .82)
 			notice="HEAVY ATTACK · EVADE!" if heavy else "Incoming attack · guard or evade"
 			notice_time=warning
+
+	enemy_moving=absf(enemy_x-previous_enemy_x)>.05
+	enemy_stride+=absf(enemy_x-previous_enemy_x)/22.0

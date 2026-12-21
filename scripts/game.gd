@@ -1,5 +1,6 @@
 extends Node2D
 const Art = preload("res://scripts/art.gd")
+const BattleArt = preload("res://scripts/battle_art.gd")
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
@@ -14,8 +15,8 @@ const DARK = Color("#0d1b24")
 const INTRO = [
 	["The Lantern Compact","Beast cores power the cities of Brackenreach. A bond with a spirit creature can change a person's fate.","Yet the most powerful bonds are freely chosen."],
 	["The serpent’s debt","You spent days searching the forest for a rare herb to heal a wounded young serpent. His mother never forgot your promise.","At last, her son recovered completely."],
-	["The guardian’s gift","The mother serpent entrusts you with an ancient egg found in a chamber without elemental energy. It hatches into a tiny black snake.","You name your new companion Nox."],
-	["Two souls, one fate","The assessment returns F-rank and Null Affinity. Nox is an ordinary, powerless snake, but the absence of a natural affinity leaves its potential unknown.","You establish a pact. Together, you will earn every power."]
+	["The guardian’s gift","The mother serpent entrusts you with an ancient egg found in a chamber without elemental energy. It hatches into a tiny black snake.","Your new companion deserves a name."],
+	["Two souls, one fate","The assessment returns F-rank and Null Affinity. Your companion is an ordinary, powerless snake, but the absence of a natural affinity leaves its potential unknown.","You establish a pact. Together, you will earn every power."]
 ]
 var model = Progress.new()
 var mode: String = "title"
@@ -39,8 +40,74 @@ var mouse_hold: String = ""
 var current_site: String = ""
 var player_face: float = 1
 var walk_time: float = 0
+var result_elapsed: float = 0.0
+var name_for_resume: bool = false
+var name_edit: LineEdit
+var name_error: String = ""
+
+func create_name_editor() -> void:
+	name_edit=LineEdit.new()
+	name_edit.name="PactNameInput"
+	name_edit.max_length=20
+	name_edit.placeholder_text="Enter a name"
+	name_edit.add_theme_font_size_override("font_size",32)
+	name_edit.add_theme_color_override("font_color",TEXT)
+	name_edit.add_theme_color_override("caret_color",GOLD)
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("#223840")
+	style.border_color=GOLD
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left=20
+	style.content_margin_right=20
+	name_edit.add_theme_stylebox_override("normal",style)
+	name_edit.add_theme_stylebox_override("focus",style)
+	name_edit.position=Vector2(340,320)
+	name_edit.size=Vector2(600,70)
+	name_edit.text_submitted.connect(func(_value): confirm_name())
+	name_edit.text_changed.connect(func(_value): name_error="")
+	name_edit.hide()
+	add_child(name_edit)
+
+func open_name(which: String) -> void:
+	mode="name_"+which
+	name_error=""
+	name_edit.text=model.player_name if which=="player" else model.beast_name
+	name_edit.placeholder_text="Your name" if which=="player" else "Your companion's name"
+	name_edit.show()
+	# Do not summon the mobile keyboard until the player taps the field.
+	if not OS.has_feature("mobile"): name_edit.grab_focus()
+
+func confirm_name() -> void:
+	if not mode in ["name_player","name_beast"]: return
+	var is_player=mode=="name_player"
+	if not model.set_name("player" if is_player else "beast",name_edit.text):
+		name_error="Enter a name between 1 and 20 characters."
+		return
+	name_edit.release_focus()
+	name_edit.hide()
+	if name_for_resume:
+		if model.beast_name.is_empty():
+			open_name("beast")
+		else:
+			name_for_resume=false
+			mode="hub"
+			save_game()
+	elif is_player:
+		mode="intro"
+		dialogue_index=0
+	else:
+		mode="intro"
+		dialogue_index=3
+
+func fit_caption(value:String,width:float,max_size:int) -> int:
+	var size=max_size
+	while size>14 and ThemeDB.fallback_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>width:
+		size-=1
+	return size
 
 func _ready() -> void:
+	create_name_editor()
 	update_layout()
 	model.load_save()
 	if not model.location.is_empty():
@@ -72,6 +139,9 @@ func _process(delta: float) -> void:
 		duel.step(minf(delta,.065))
 		if duel.result != 0:
 			finish_duel(duel.result == 1)
+	elif mode=="result" and duel!=null:
+		result_elapsed+=delta
+		duel.advance_result_visuals(minf(delta,.065))
 	queue_redraw()
 
 func update_layout() -> void:
@@ -198,6 +268,7 @@ func finish_duel(won: bool) -> void:
 	reset_joy()
 	save_game()
 	mode = "result"
+	result_elapsed = 0.0 if duel.hp<=0 or won else .75
 
 func objective() -> String:
 	if model.training == 0: return "Win a training bout at the arena."
@@ -207,7 +278,7 @@ func objective() -> String:
 	if not model.fire: return "Awaken Fire at the research station."
 	if model.mastery < 10: return "Practice Fire in training or hunts (mastery 10)."
 	if model.stage < 4: return "Challenge the Ember Sentinel."
-	return "Chapter complete. Continue exploring and training."
+	return "Ember Sentinel defeated. Fire fully mastered!" if model.ember_complete() else "Ember Sentinel defeated. Train Fire to 100 mastery."
 
 func dispatch(action: String) -> void:
 	match action:
@@ -216,13 +287,28 @@ func dispatch(action: String) -> void:
 			world = World.new()
 			hero = World.SPAWN
 			companion_pos = hero+Vector2(-36,20)
-			mode = "intro"
-			dialogue_index = 0
+			name_for_resume=false
+			open_name("player")
 		"continue":
-			mode = "hub"
+			if model.player_name.is_empty() or model.beast_name.is_empty():
+				name_for_resume=true
+				open_name("player" if model.player_name.is_empty() else "beast")
+			else:
+				mode = "hub"
+		"confirm_name": confirm_name()
+		"cancel_name":
+			name_edit.release_focus()
+			name_edit.hide()
+			mode="title"
+			if model.load_save():
+				hero=Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
+				companion_pos=hero+Vector2(-36,20)
+			name_for_resume=false
 		"next":
 			dialogue_index += 1
-			if dialogue_index >= INTRO.size():
+			if dialogue_index == 3 and model.beast_name.is_empty():
+				open_name("beast")
+			elif dialogue_index >= INTRO.size():
 				model.stage = 1
 				mode = "hub"
 				save_game()
@@ -246,7 +332,7 @@ func dispatch(action: String) -> void:
 			if model.cores >= 1 and not model.studied:
 				model.studied = true
 				save_game()
-				notify("Analysis complete: a dormant Fire affinity.")
+				notify("Analysis complete: compatible Fire energy detected.")
 		"awaken":
 			if model.awaken():
 				save_game()
@@ -269,7 +355,7 @@ func dispatch(action: String) -> void:
 				if absf(joy_value.x)>.12: axis = joy_value.x
 				duel.dodge(axis)
 		"retreat":
-			if mode == "fight":
+			if mode == "fight" and duel.result==0:
 				duel.result = -1
 				finish_duel(false)
 		"title":
@@ -283,6 +369,7 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	reset_joy()
 	round_kind = kind
 	duel = Duel.new(model,kind)
+	result_elapsed=0.0
 	mode = "fight"
 	holds.clear()
 	mouse_hold = ""
@@ -334,6 +421,7 @@ func _draw() -> void:
 	match mode:
 		"title": draw_title()
 		"intro": draw_intro()
+		"name_player","name_beast": draw_naming()
 		"hub": draw_hub()
 		"fight","result": draw_fight()
 		"awakening": draw_awakening()
@@ -359,7 +447,22 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.0",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.2",16,DIM)
+
+func draw_naming() -> void:
+	Art.sky(self,elapsed,false,bounds)
+	draw_rect(bounds,Color(.025,.05,.07,.54))
+	var is_player=mode=="name_player"
+	panel(Rect2(280,100,720,510),Color("#14272d"),GOLD,18)
+	ct(Vector2(640,158),"YOUR IDENTITY" if is_player else "YOUR COMPANION",17,GOLD)
+	ct(Vector2(640,211),"What is your name?" if is_player else "Name your beast",39,TEXT)
+	if is_player:
+		Art.fighter(self,Vector2(640,307),1,elapsed,0,false,0,.62)
+	else:
+		Art.serpent(self,Vector2(622,283),1.35,elapsed,false)
+	ct(Vector2(640,419),name_error if not name_error.is_empty() else "1–20 characters · saved with your journey",19,RED if not name_error.is_empty() else DIM)
+	button(Rect2(340,462,600,62),"Confirm name","confirm_name",true)
+	button(Rect2(340,540,600,48),"Back to title","cancel_name")
 
 func draw_intro() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -382,7 +485,7 @@ func draw_intro() -> void:
 	panel(Rect2(30,90,620,517),Color(0.06,0.12,0.15,.95),Color("#637c72"))
 	tx(Vector2(62,136),"PROLOGUE     %02d / %02d" % [dialogue_index+1,INTRO.size()],17,GOLD)
 	tx(Vector2(62,207),INTRO[dialogue_index][0],39)
-	text_wrap(Vector2(62,266),INTRO[dialogue_index][1],550,27,TEXT,39)
+	text_wrap(Vector2(62,266),INTRO[dialogue_index][1].replace("Your companion is",model.display_beast()+" is") if dialogue_index==3 else INTRO[dialogue_index][1],550,27,TEXT,39)
 	text_wrap(Vector2(62,426),INTRO[dialogue_index][2],550,23,MINT,32)
 	button(Rect2(62,520,550,56),"Continue" if dialogue_index < 3 else "Enter Brackenreach","next",true)
 
@@ -477,7 +580,7 @@ func draw_facility() -> void:
 			button(Rect2(74,594,714,60),"Technique mastered" if model.counter else "Learn counter  ·  1 arena win","learn",true,model.training>=1 and not model.counter)
 		"lab":
 			heading("BRACKENREACH / FACILITY","Research laboratory","Core analysis and affinity development")
-			tx(Vector2(74,169),"Dormant affinity: Fire",32)
+			tx(Vector2(74,169),"Compatible affinity: Fire",32)
 			text_wrap(Vector2(74,210),"Analyze a recovered core to identify the signature. Awakening requires two cores, at least ten bond resonance, and a successful analysis. Further casting earns mastery.",700,22,DIM,30)
 			Art.serpent(self,Vector2(425,378),2.1,elapsed,model.fire)
 			button(Rect2(74,453,714,55),"Core analyzed" if model.studied else "Analyze core  ·  requires 1 core","study",false,model.cores>=1 and not model.studied)
@@ -495,21 +598,27 @@ func draw_facility() -> void:
 			heading("BRACKENREACH / PERSONAL","Summoner terminal","Offline mission and progress tracker")
 			tx(Vector2(74,170),"Active mission",33)
 			text_wrap(Vector2(74,218),objective(),708,26,GOLD,36)
-			tx(Vector2(74,329),"Latest transmission",24)
-			text_wrap(Vector2(74,373),"Ivara: Your bond cannot be measured by the initial rank alone. Practice, analyze what you recover, and make every expedition count.",710,24,DIM,34)
+			tx(Vector2(74,319),"AFFINITY PROGRESS",18,GOLD)
+			var status="Unawakened" if not model.fire else ("Mastered" if model.ember_complete() else "Awakened · training")
+			tx(Vector2(74,356),"Fire   •   "+status,26,TEXT)
+			tx(Vector2(660,356),"%d / 100" % model.mastery,22,MINT)
+			Art.bar(self,Rect2(74,370,714,17),model.mastery/100.0,Color("#ff9960"))
+			tx(Vector2(74,422),"Ember Sentinel: "+("Defeated" if model.stage>=4 else "Not defeated"),23,MINT if model.stage>=4 else DIM)
+			tx(Vector2(74,463),"Water / further affinities: not yet available",21,DIM)
+			tx(Vector2(74,496),"More trials will arrive in later builds.",18,DIM)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
 			tx(Vector2(74,576),"Training victories: %d" % model.training,23)
 			tx(Vector2(74,618),"Satchel: %d twigs · %d Wildleaf herbs" % [int(model.inventory.get("twig",0)),int(model.inventory.get("herb",0))],22,MINT)
 	draw_stats()
 
 func draw_stats() -> void:
-	tx(Vector2(879,163),"SUMMONER STATUS",17,GOLD)
+	tx(Vector2(879,163),model.display_player(),fit_caption(model.display_player(),330,23),GOLD)
 	Art.serpent(self,Vector2(1035,255),1.6,elapsed,model.fire)
-	ct(Vector2(1045,308),"Nox",29)
+	ct(Vector2(1045,308),model.display_beast(),fit_caption(model.display_beast(),335,29))
 	ct(Vector2(1045,340),"Rank %s   •   %s" % ["E" if model.fire else "F","Fire" if model.fire else "Dormant"],19,DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
 	for i in range(6):
-		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery",str(model.mastery)],["Blade","Tier %d" % model.blade]][i]
+		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade]][i]
 		tx(Vector2(879,403+39*i),row[0],20,DIM)
 		var w = ThemeDB.fallback_font.get_string_size(row[1],HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 		tx(Vector2(1212-w,403+39*i),row[1],20,TEXT)
@@ -533,32 +642,30 @@ func draw_fight() -> void:
 	if duel == null: return
 	Art.sky(self,elapsed,true,bounds)
 	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,100-bounds.position.y)),Color(0.04,0.1,0.13,.93))
-	tx(Vector2(28,29),"SUMMONER",16,GOLD)
+	tx(Vector2(28,29),model.display_player(),fit_caption(model.display_player(),400,20),GOLD)
 	tx(Vector2(28,55),"%d / %d HP" % [maxi(0,int(duel.hp)),int(duel.max_hp)],21)
 	Art.bar(self,Rect2(28,66,415,19),duel.hp/duel.max_hp,MINT)
 	Art.bar(self,Rect2(28,91,415,8),duel.stamina/100.0,Color("#d2b86d"))
 	if duel.warning>0:
-		Art.bar(self,Rect2(520,178,240,8),duel.warning/(1.04 if duel.heavy else .82),RED if duel.heavy else GOLD)
+		Art.bar(self,Rect2(520,178,240,8),duel.warning/(1.04 if duel.heavy else (.63 if round_kind=="Ember Sentinel" else .82)),RED if duel.heavy else GOLD)
 	ct(Vector2(640,37),round_kind.to_upper(),25)
 	ct(Vector2(640,67),"FIELD COMBAT" if round_kind!="Training" else "PRACTICE",15,DIM)
 	tx(Vector2(841,55),"Opponent  %d / %d" % [maxi(0,int(duel.enemy_hp)),int(duel.enemy_max)],22)
 	Art.bar(self,Rect2(841,66,411,19),duel.enemy_hp/duel.enemy_max,RED)
-	var p = Vector2(duel.player_x,548)
+	var p = Vector2(duel.visual_player_x(),548)
 	var e = Vector2(duel.enemy_x,548)
 	var f = duel.direction()
+	BattleArt.warning_ground(self,duel)
 	draw_circle(p+Vector2(0,4),33,Color(0,0,0,.24))
 	draw_circle(e+Vector2(0,4),50,Color(0,0,0,.24))
-	Art.fighter(self,p,f,elapsed,duel.swing,duel.guard,duel.hit_flash,1.0)
-	Art.serpent(self,p+Vector2(-65*f,-6),.83,elapsed if duel.fire else 0,duel.fire,f)
-	Art.enemy(self,e,-f,elapsed,round_kind=="Ember Sentinel",maxf(0,duel.warning),duel.enemy_flash,round_kind=="Training")
-	if duel.cast > 0:
-		var v = p+Vector2(0,-36)
-		var target = e+Vector2(0,-72)
-		Art.line(self,v,target,Color(1,.47,.17,.4),20 if duel.fire else 5)
-		Art.line(self,v,target,Color("#ffc577"),5 if duel.fire else 2)
+	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
+	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
+	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
+	BattleArt.fire_stream(self,mouth,duel)
+	BattleArt.effects(self,duel)
 	if duel.notice_time > 0:
 		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
-		ct(Vector2(640,149),duel.notice,20,RED if duel.warning>0 else TEXT)
+		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)
 	draw_joystick()
 	button(Rect2(bounds.position.x+240,bounds.end.y-110,130,80),"GUARD","guard")
 	button(Rect2(bounds.position.x+384,bounds.end.y-110,130,80),"EVADE","evade",false,duel.stamina>=25 and duel.evade<=0)
@@ -569,6 +676,7 @@ func draw_fight() -> void:
 		ct(Vector2(bounds.end.x-572,bounds.end.y-123),"Companion cannot fight yet",16,DIM)
 	if mode == "result":
 		hits.clear()
+		if result_elapsed<.65: return
 		draw_rect(bounds,Color(.02,.05,.07,.75))
 		panel(Rect2(305,170,670,380),SURFACE,GOLD)
 		ct(Vector2(640,232),"VICTORY" if duel.result==1 else "RETREATED",45,GOLD if duel.result==1 else RED)

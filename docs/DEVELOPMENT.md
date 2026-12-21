@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.2.1`, version code 3 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.2.2`, version code 4 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -34,6 +34,7 @@ Android package `dev.jzxx.pactborne`, current export `0.2.1`, version code 3 at 
 | `scripts/duel.gd` | RefCounted battle simulation (HP/stamina/positions/attacks, command gating, telegraphs, timings, result); no UI reliance |
 | `scripts/affinities.gd` | Stable affinity definitions (currently Fire/`ember` playable; future Water/Air/Ice entries) |
 | `scripts/art.gd` | CanvasItem drawing helpers and temporary procedural illustration |
+| `scripts/battle_art.gd` | Articulated combat poses, visual dodge interpolation, telegraph and impact/Fire effects from simulation state |
 | `tests/smoke.gd` | Headless simulation, progression, world, render-mode and joystick checks |
 
 The prototype has few scenes and all visuals are procedural. This was a speed decision, not a requirement for production. Use incremental improvements: extract domain systems or components where useful, keep boundaries/testability and avoid a speculative full rewrite. Godot nodes, Control scenes, animation and TileMaps can replace provisional drawing in scoped work without changing the design.
@@ -42,12 +43,12 @@ The prototype has few scenes and all visuals are procedural. This was a speed de
 - Modes: title → intro → hub (the continuous world, not a menu) → facilities/terminal or fight → result → hub, plus awakening screen.
 - 3200×2000 world-space district with deterministic layout, river bridge, site/encounter/pickup records. Camera follows within boundaries. Defeated common enemies reappear after about 50 exploration seconds; the regional boss is gated after completion. Current pickup IDs are one-time and persistent.
 - Logical reference viewport 1280×720; canvas stretch with aspect `expand` exposes more horizontal/vertical space at other ratios. `update_layout()` and `bounds` in game.gd define screen-space drawing and hit testing; `to_local()` maps touch/mouse events. World coordinates must stay independent of camera offset. Anchor joystick/HUD to adaptive bounds; don't reintroduce fixed 16:9 bars and don't position action buttons under system cutouts.
-- `Progress` saves JSON at `user://pactborne_save_v1.json`; current schema version 1. Stores campaign stage, HP/injury, generic numeric cores, coins, affinity mastery dictionary, bond, training/victories, learned/researched flags, blade tier, looted IDs, item counts and location. `fire` and `mastery` are compatibility properties over `affinity_mastery["ember"]`.
+- `Progress` saves JSON at `user://pactborne_save_v1.json`; current schema version 1. Stores player/beast names (new additive fields, legacy saves prompt without losing progress), campaign stage, HP/injury, generic numeric cores, coins, affinity mastery dictionary, bond, training/victories, learned/researched flags, blade tier, looted IDs, item counts and location. `fire` and `mastery` are compatibility properties over `affinity_mastery["ember"]`.
 - Current stages: 0 new/title, 1 after intro, ≥3 after first field win, 4 Ember Sentinel victory. Stage 2 isn't a reliable independent quest step; migrate to explicit quest flags as content grows. New Journey replaces progress once saved.
 - Battle simulation initialized from Progress. Training uses safe health; resolution returns field HP, awards loot and updates injury / stage. Preserve the separation between simulation/actions and presentation. Model validation matters even if a button is greyed out.
 
 ### Current mismatches with design
-The current introductory rescue is illustrated text, not playable. Generic core count is not a typed inventory. Ordinary field victories grant generic cores; Fire awakens at mastery 1 and successful casts raise mastery directly. Healing is free/instant, blade upgrades cost only coins, herbs/twigs have no consuming recipes, no armour system or battle core healing. Rank display is placeholder F/E. Lab UI says "dormant Fire"; rewrite that when changing the research quest to reflect an empty core, not a latent innate power. There is one playable affinity and one boss. See [ROADMAP.md](ROADMAP.md). Do not claim these intended features already exist.
+The current introductory rescue is illustrated text, not playable. Generic core count is not a typed inventory. Ordinary field victories grant generic cores; Fire awakens at mastery 1 and successful casts raise mastery directly. Healing is free/instant, blade upgrades cost only coins, herbs/twigs have no consuming recipes, no armour system or battle core healing. Rank display is placeholder F/E. Lab UI describes compatible Fire energy, but the research quest still needs the playable trial. There is one playable affinity and one boss. See [ROADMAP.md](ROADMAP.md). Do not claim these intended features already exist.
 
 ## Engineering contracts
 

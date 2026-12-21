@@ -39,21 +39,33 @@ func skilled_fight(p, kind: String):
 func run_tests() -> void:
 	var p=Progress.new()
 	check(not p.can_awaken(),"Awakening starts locked")
+	var old_save=Progress.new()
+	check(old_save.restore_snapshot({"version":1,"stage":4,"coins":223,"cores":15,"affinity_mastery":{"ember":80}}) and old_save.player_name=="" and old_save.beast_name=="" and old_save.mastery==80 and old_save.coins==223,"Old save preserves progress and requests missing names")
+	check(not old_save.ember_complete(),"Boss completion does not imply mastery completion")
+	old_save.mastery=100
+	check(old_save.ember_complete(),"Fire complete at mastery 100")
+	check(not old_save.set_name("player","  ") and not old_save.set_name("beast","a".repeat(21)),"Empty and oversized names rejected")
+	check(old_save.set_name("player","  Jason ") and old_save.set_name("beast","Vesper") and old_save.player_name=="Jason","Names are validated and trimmed")
+	var restored=Progress.new()
+	check(restored.restore_snapshot(old_save.snapshot()) and restored.player_name=="Jason" and restored.beast_name=="Vesper" and restored.mastery==100 and restored.cores==15,"Names and campaign survive snapshot restoration")
 	var d=Duel.new(p,"Training")
 	d.player_x=500
 	d.enemy_x=630
 	var before=d.enemy_hp
 	d.command()
-	check(d.enemy_hp==before and d.casts==0 and d.cast==0 and d.stamina==100,"Null-affinity snake cannot attack, even via keyboard")
+	check(d.enemy_hp==before and d.casts==0 and d.cast==0 and d.stamina==100 and d.effects.is_empty(),"Null-affinity snake cannot attack, even via keyboard")
 	d.attack()
-	check(d.enemy_hp==before and d.attack_windup>0,"Physical strike has a wind-up")
+	check(d.enemy_hp==before and d.attack_windup>0 and d.effects.is_empty() and d.strike_index==1,"Physical strike has a wind-up, no premature impact effect")
 	d.step(.2)
-	check(d.enemy_hp<before,"Strike lands after its wind-up")
+	check(d.enemy_hp<before and d.effects.size()==1 and d.effects[0].kind=="strike","Strike lands and emits effect after its wind-up")
 	var corner = Duel.new(p,"Thornback")
 	corner.player_x=85
 	corner.enemy_x=210
 	corner.dodge()
 	check(corner.player_x>=corner.enemy_x+77 and corner.evade>0 and corner.stamina==75,"Neutral evade escapes left wall past nearby foe")
+	check(is_equal_approx(corner.visual_player_x(),85.0),"Evade animation starts at original position")
+	corner.step(.12)
+	check(corner.visual_player_x()>85 and corner.visual_player_x()<corner.player_x,"Evade animation moves through intermediate positions")
 	corner.step(.5)
 	var escaped_x = corner.player_x
 	corner.move_axis(1,.1)
@@ -110,7 +122,21 @@ func run_tests() -> void:
 	fire_duel.player_x=500
 	fire_duel.enemy_x=900
 	fire_duel.command()
-	check(fire_duel.casts==1 and fire_duel.enemy_hp<fire_duel.enemy_max,"Fire command hits at range")
+	check(fire_duel.casts==1 and fire_duel.enemy_hp<fire_duel.enemy_max and fire_duel.effects[0].kind=="fire","Fire command hits at range and emits an impact") 
+	var fire_miss=Duel.new(p,"Thornback")
+	fire_miss.player_x=100
+	fire_miss.enemy_x=950
+	fire_miss.command()
+	check(fire_miss.casts==0 and not fire_miss.cast_hit and fire_miss.cast_target<fire_miss.enemy_x and fire_miss.effects.is_empty(),"Missed Fire animates only to its true range, no false impact")
+	var guard_duel=Duel.new(p,"Training")
+	guard_duel.player_x=500
+	guard_duel.enemy_x=625
+	guard_duel.warning=.01
+	guard_duel.guard=true
+	guard_duel.step(.02)
+	check(guard_duel.hp==100 and guard_duel.effects.any(func(e): return e.kind=="perfect_guard"),"Perfect guard emits feedback without damage")
+	guard_duel.advance_visuals(1)
+	check(guard_duel.effects.is_empty(),"Old visual effects expire")
 	p.reward("Thornback",true,40,3)
 	check(p.mastery==10,"Successful casting advances affinity mastery")
 	p.reward("Thornback",false,0,0)
@@ -140,6 +166,19 @@ func run_tests() -> void:
 	var g=load("res://scenes/main.tscn").instantiate()
 	root.add_child(g)
 	await process_frame
+	g.set_process(false)
+	g.dispatch("new")
+	check(g.mode=="name_player" and g.name_edit.visible,"New journey opens player naming")
+	g.confirm_name()
+	check(g.mode=="name_player" and not g.name_error.is_empty(),"Blank UI name stays on entry")
+	g.name_edit.text="Jason"
+	g.confirm_name()
+	check(g.mode=="intro" and g.model.player_name=="Jason" and not g.name_edit.visible,"Player name leads to opening story")
+	for i in range(3):g.dispatch("next")
+	check(g.mode=="name_beast" and g.name_edit.visible,"Beast naming occurs after hatching")
+	g.name_edit.text="Vesper"
+	g.confirm_name()
+	check(g.mode=="intro" and g.dialogue_index==3 and g.model.beast_name=="Vesper","Beast name leads to pact scene")
 	g.model=p
 	for state in ["title","intro","hub","arena","mentor","lab","heal","terminal","awakening","fight","result"]:
 		g.mode=state
@@ -147,11 +186,39 @@ func run_tests() -> void:
 			g.duel=Duel.new(p,"Ember Sentinel")
 			g.round_kind="Ember Sentinel"
 			g.result_text="Smoke test."
-			if state=="result":g.duel.result=1
+			if state=="result":
+				g.duel.result=1
+				g.result_elapsed=.75
 		g.queue_redraw()
 		await process_frame
 		await process_frame
 		print("Rendered state: ",state)
+	# Exercise draw paths for active animation poses as well as idle.
+	g.mode="fight"
+	g.duel=Duel.new(p,"Ember Sentinel")
+	g.duel.player_x=540
+	g.duel.enemy_x=665
+	g.duel.attack()
+	for dt in [.08,.12,.08]:
+		g.duel.step(dt)
+		g.queue_redraw()
+		await process_frame
+	g.duel.dodge(-1)
+	g.duel.step(.12)
+	g.queue_redraw()
+	await process_frame
+	g.duel=Duel.new(p,"Ember Sentinel")
+	g.duel.player_x=540
+	g.duel.enemy_x=665
+	g.duel.command()
+	g.duel.warning=.7
+	g.duel.heavy=true
+	g.queue_redraw()
+	await process_frame
+	g.duel.warning=.01
+	g.duel.step(.02)
+	g.queue_redraw()
+	await process_frame
 	g.mode="hub"
 	g.update_layout()
 	g._press_at(g.joy_center()+Vector2(35,-35),2)

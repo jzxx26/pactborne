@@ -2,7 +2,7 @@
 
 This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
 
-## Baseline: v0.2 / v0.2.1 hotfix
+## Baseline: v0.2.2 playtest
 - [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
 - [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
 - [x] Landscape viewport expansion and immersive Android setting; desktop F11.
@@ -10,7 +10,10 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] Nox has zero pre-Fire combat capability; first Fire awakening and mastery; Ember Sentinel.
 - [x] Intro panels, basic lab/mentor/arena/infirmary/terminal.
 - [x] Directional evade and corner escape (v0.2.1; simulation regression tests).
-- [ ] Confirm dodge fix and finish other physical device testing; polish controls and combat.
+- [x] Phone playtest confirmed directional/corner evade works and Sentinel is beatable.
+- [x] Player and beast name input at character creation/hatching; legacy save naming.
+- [x] First procedural combat animation pass; readable distinction between completed boss, Fire mastery and next unavailable affinity.
+- [ ] Validate v0.2.2 animations and name keyboard on actual Android/desktop; polish feel and visuals.
 
 ## Milestone A — make existing loot and battles meaningful
 These are the highest priority systems. Keep the existing vertical slice playable while changing them.

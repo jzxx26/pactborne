@@ -12,6 +12,7 @@ This is an original offline 2D RPG in Godot 4.8/GDScript. The current baseline i
 ## Required gameplay invariants
 - Actual top-down continuous joystick/keyboard exploration; optional encounters and useful pickups.
 - Dedicated timing-based side-view battles. Nox is an ordinary powerless F-rank black snake before Fire; absolutely no companion damage/command effect pre-awakening. The protagonist can fight without it.
+- Players name themselves at creation and their companion on hatching; Nox is a documentation reference. Preserve names and progress across updates.
 - Rescue the mother serpent's injured son with a rare herb BEFORE receiving the egg. Null Affinity means genuinely no initial elemental alignment, not a dormant secret power. Quests and practice earn power.
 - Typed matching elemental cores upgrade the corresponding earned affinity; any core can be consumed for emergency healing, or saved for later. Consumable resources must never duplicate. Twigs + coins upgrade equipment; coins pay for healing, herbs make it faster.
 - Keep Light/Darkness separate and support additional affinities beyond the original nine. No hard-coded nine-element cap.
