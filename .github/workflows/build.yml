@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Cache Godot engine and templates
-        uses: actions/cache@v4
+      - name: Restore Godot engine and templates
+        uses: actions/cache/restore@v4
         id: godot-cache
         with:
           path: |
@@ -43,6 +43,14 @@ jobs:
           curl -fL --retry 3 "$base/Godot_v${GODOT_RELEASE}_export_templates.tpz" -o /tmp/templates.tpz
           unzip -q /tmp/templates.tpz -d /tmp/godot-templates
           mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Save Godot engine and templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.local/share/godot/export_templates
+            ~/.local/bin/godot
+          key: godot-${{ env.GODOT_RELEASE }}-linux-x86_64
       - name: Add engine to PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Import and validate
@@ -87,6 +95,9 @@ jobs:
           java-version: '17'
       - name: Install Android command-line tools
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Configure Android SDK and debug signing
         shell: bash
         run: |
