@@ -2,7 +2,7 @@
 
 This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
 
-## Baseline: v0.2.2 playtest
+## Baseline: v0.2.3 playtest
 - [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
 - [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
 - [x] Landscape viewport expansion and immersive Android setting; desktop F11.
@@ -13,7 +13,10 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] Phone playtest confirmed directional/corner evade works and Sentinel is beatable.
 - [x] Player and beast name input at character creation/hatching; legacy save naming.
 - [x] First procedural combat animation pass; readable distinction between completed boss, Fire mastery and next unavailable affinity.
-- [ ] Validate v0.2.2 animations and name keyboard on actual Android/desktop; polish feel and visuals.
+- [x] Android playtest: combat animations improved; name input obscured by landscape keyboard in v0.2.2.
+- [x] v0.2.3 top-anchored, keyboard-aware naming layout; regression tests with wide views, simulated keyboard and resized viewport.
+- [ ] Confirm the naming fix on physical Android and desktop.
+- [ ] Incremental artwork pass: agree on an original visual style using small character/companion/enemy samples, then implement and playtest one animation set at a time (player, companion, enemies, environment). Keep content expansion separate until presentation is satisfying.
 
 ## Milestone A — make existing loot and battles meaningful
 These are the highest priority systems. Keep the existing vertical slice playable while changing them.

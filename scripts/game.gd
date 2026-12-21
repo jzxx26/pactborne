@@ -44,6 +44,51 @@ var result_elapsed: float = 0.0
 var name_for_resume: bool = false
 var name_edit: LineEdit
 var name_error: String = ""
+var name_layout: Dictionary = {}
+
+# Keep all essential naming controls in a top-anchored band. In landscape
+# Android IMEs may cover the bottom of the game without resizing its viewport.
+# This layout also accommodates resized windows and simulated bottom insets.
+static func naming_layout_for(view: Rect2, keyboard_height: float = 0.0) -> Dictionary:
+	var available = maxf(0.0, view.size.y - maxf(0.0,keyboard_height))
+	var compact = available < 184.0
+	var left = view.get_center().x - minf(880.0,view.size.x-32.0)*.5
+	var width = minf(880.0,view.size.x-32.0)
+	var top = view.position.y + (6.0 if compact else 12.0)
+	var row_y = top + (42.0 if compact else 56.0)
+	var row_h = 48.0 if compact else 62.0
+	var confirm_w = minf(192.0,width*.27)
+	var back_w = minf(134.0,width*.20)
+	var inset = 18.0
+	return {
+		"panel":Rect2(left,top,width,122.0 if compact else 172.0),
+		"heading":Vector2(left+inset,top+(30.0 if compact else 36.0)),
+		"back":Rect2(left+width-inset-back_w,top+5.0,back_w,32.0 if compact else 40.0),
+		"field":Rect2(left+inset,row_y,width-2*inset-confirm_w-12,row_h),
+		"confirm":Rect2(left+width-inset-confirm_w,row_y,confirm_w,row_h),
+		"hint":Vector2(left+inset,row_y+row_h+(19.0 if compact else 32.0)),
+		"art_visible":keyboard_height<=0.0 and available>=440.0,
+		"compact":compact
+	}
+
+func update_name_layout() -> void:
+	var keyboard_height:float=0.0
+	if OS.has_feature("mobile") and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		var scale_y=absf(get_viewport().get_screen_transform().get_scale().y)
+		keyboard_height=float(DisplayServer.virtual_keyboard_get_height())/maxf(.001,scale_y)
+	name_layout=naming_layout_for(bounds,keyboard_height)
+	if is_instance_valid(name_edit):
+		name_edit.position=name_layout.field.position
+		name_edit.size=name_layout.field.size
+		var font_size=26 if name_layout.compact else 32
+		if name_edit.get_theme_font_size("font_size")!=font_size:
+			name_edit.add_theme_font_size_override("font_size",font_size)
+
+func close_name_editor() -> void:
+	name_edit.release_focus()
+	name_edit.hide()
+	if OS.has_feature("mobile") and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		DisplayServer.virtual_keyboard_hide()
 
 func create_name_editor() -> void:
 	name_edit=LineEdit.new()
@@ -62,8 +107,8 @@ func create_name_editor() -> void:
 	style.content_margin_right=20
 	name_edit.add_theme_stylebox_override("normal",style)
 	name_edit.add_theme_stylebox_override("focus",style)
-	name_edit.position=Vector2(340,320)
-	name_edit.size=Vector2(600,70)
+	name_edit.position=Vector2(218,68)
+	name_edit.size=Vector2(620,62)
 	name_edit.text_submitted.connect(func(_value): confirm_name())
 	name_edit.text_changed.connect(func(_value): name_error="")
 	name_edit.hide()
@@ -74,6 +119,7 @@ func open_name(which: String) -> void:
 	name_error=""
 	name_edit.text=model.player_name if which=="player" else model.beast_name
 	name_edit.placeholder_text="Your name" if which=="player" else "Your companion's name"
+	update_name_layout()
 	name_edit.show()
 	# Do not summon the mobile keyboard until the player taps the field.
 	if not OS.has_feature("mobile"): name_edit.grab_focus()
@@ -84,8 +130,7 @@ func confirm_name() -> void:
 	if not model.set_name("player" if is_player else "beast",name_edit.text):
 		name_error="Enter a name between 1 and 20 characters."
 		return
-	name_edit.release_focus()
-	name_edit.hide()
+	close_name_editor()
 	if name_for_resume:
 		if model.beast_name.is_empty():
 			open_name("beast")
@@ -149,6 +194,8 @@ func update_layout() -> void:
 	var offset=(size-Vector2(1280,720))*.5
 	position=offset
 	bounds=Rect2(-offset,size)
+	if mode in ["name_player","name_beast"]:
+		update_name_layout()
 
 func joy_center() -> Vector2:
 	return Vector2(bounds.position.x+125,bounds.end.y-130)
@@ -297,8 +344,7 @@ func dispatch(action: String) -> void:
 				mode = "hub"
 		"confirm_name": confirm_name()
 		"cancel_name":
-			name_edit.release_focus()
-			name_edit.hide()
+			close_name_editor()
 			mode="title"
 			if model.load_save():
 				hero=Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
@@ -447,22 +493,29 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.2",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.3",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
 	draw_rect(bounds,Color(.025,.05,.07,.54))
 	var is_player=mode=="name_player"
-	panel(Rect2(280,100,720,510),Color("#14272d"),GOLD,18)
-	ct(Vector2(640,158),"YOUR IDENTITY" if is_player else "YOUR COMPANION",17,GOLD)
-	ct(Vector2(640,211),"What is your name?" if is_player else "Name your beast",39,TEXT)
-	if is_player:
-		Art.fighter(self,Vector2(640,307),1,elapsed,0,false,0,.62)
-	else:
-		Art.serpent(self,Vector2(622,283),1.35,elapsed,false)
-	ct(Vector2(640,419),name_error if not name_error.is_empty() else "1–20 characters · saved with your journey",19,RED if not name_error.is_empty() else DIM)
-	button(Rect2(340,462,600,62),"Confirm name","confirm_name",true)
-	button(Rect2(340,540,600,48),"Back to title","cancel_name")
+	var layout=name_layout
+	if layout.is_empty(): layout=naming_layout_for(bounds)
+	panel(layout.panel,Color("#14272d"),GOLD,12)
+	tx(layout.heading,"What is your name?" if is_player else "Name your beast",23 if layout.compact else 28,TEXT)
+	button(layout.back,"Back","cancel_name")
+	button(layout.confirm,"Confirm","confirm_name",true)
+	tx(layout.hint,name_error if not name_error.is_empty() else "1–20 characters · tap Confirm or keyboard Done",16 if layout.compact else 18,RED if not name_error.is_empty() else DIM)
+	# Decorative artwork is below the input band, never in the way of an IME.
+	if layout.art_visible:
+		var artwork_y=bounds.position.y+minf(bounds.size.y*.80,590.0)
+		var center=bounds.get_center().x
+		var origin=Vector2(center,artwork_y)
+		draw_arc(origin+Vector2(0,-102),128,0,TAU,64,Color(.84,.70,.44,.28),2,true)
+		if is_player:
+			Art.fighter(self,origin,1,elapsed,0,false,0,1.48)
+		else:
+			Art.serpent(self,origin+Vector2(-18,-42),2.75,elapsed,false)
 
 func draw_intro() -> void:
 	Art.sky(self,elapsed,false,bounds)

@@ -169,6 +169,18 @@ func run_tests() -> void:
 	g.set_process(false)
 	g.dispatch("new")
 	check(g.mode=="name_player" and g.name_edit.visible,"New journey opens player naming")
+	# Name entry stays above the Android IME even when the view does not
+	# resize; when a platform does resize, the band follows the visible top.
+	for view in [Rect2(0,0,1280,720),Rect2(-160,0,1600,720),Rect2(0,0,1280,220)]:
+		var occlusion:float = 560.0 if view.size.y==720.0 else 0.0
+		var layout:Dictionary=g.naming_layout_for(view,occlusion)
+		var usable=Rect2(view.position,Vector2(view.size.x,view.size.y-occlusion))
+		check(usable.encloses(layout.field) and usable.encloses(layout.confirm) and usable.encloses(layout.back),"Name field and buttons remain visible with landscape keyboard / resized viewport")
+		check(not layout.field.intersects(layout.confirm),"Name and confirm hit regions stay separate")
+	var normal_layout:Dictionary=g.naming_layout_for(Rect2(0,0,1280,720),0.0)
+	check(normal_layout.field.position.y<100 and normal_layout.confirm.position.y<100,"Name field and confirmation start near top before keyboard appears")
+	check(g.name_edit.position==g.name_layout.field.position,"Actual LineEdit follows responsive layout")
+
 	g.confirm_name()
 	check(g.mode=="name_player" and not g.name_error.is_empty(),"Blank UI name stays on entry")
 	g.name_edit.text="Jason"
