@@ -38,34 +38,73 @@ var blockers: Array[Rect2] = []
 var defeated: Dictionary = {}
 var clock: float = 0
 var path_cells: Array[Vector2] = []
+var path_cover: Dictionary = {}
+var bank_cover: Dictionary = {}
+var water_cover: Dictionary = {}
+var furnishings: Array[Dictionary] = []
+var undergrowth: Array[Dictionary] = []
+var ground_shadow = Woodland.shadow_texture()
+const CELL_CORNERS = [Vector2.ZERO,Vector2(16,0),Vector2(16,16),Vector2(0,16)]
 const TRAILS = [
-	[Vector2(180,780),Vector2(655,780),Vector2(1100,850),Vector2(1510,850),Vector2(2180,850),Vector2(2980,850)],
-	[Vector2(400,550),Vector2(400,1120)],
-	[Vector2(970,550),Vector2(970,1120)],
-	[Vector2(2180,430),Vector2(2180,1620)],
-	[Vector2(2180,430),Vector2(2480,340),Vector2(2740,350)]
+	[Vector2(180,780),Vector2(320,795),Vector2(490,770),Vector2(655,780),Vector2(830,800),Vector2(1000,839),Vector2(1170,850),Vector2(1510,850),Vector2(1675,863),Vector2(1930,837),Vector2(2180,850),Vector2(2390,865),Vector2(2630,837),Vector2(2810,865),Vector2(2980,850)],
+	[Vector2(400,550),Vector2(387,655),Vector2(409,815),Vector2(391,975),Vector2(400,1120)],
+	[Vector2(970,550),Vector2(986,690),Vector2(966,843),Vector2(982,986),Vector2(970,1120)],
+	[Vector2(2180,430),Vector2(2169,612),Vector2(2194,735),Vector2(2180,850),Vector2(2160,1120),Vector2(2198,1350),Vector2(2180,1620)],
+	[Vector2(2180,430),Vector2(2290,393),Vector2(2480,340),Vector2(2600,353),Vector2(2740,350)]
 ]
 const PATH_WIDTHS = [68.0,48.0,48.0,45.0,40.0]
 
 
-func _init() -> void:
-	# Precompute paving cells once; exploration draw only visits visible tiles.
-	var paving: Dictionary = {}
+# Smooth alpha at every shared corner eliminates hard 16-unit stair steps.
+# Coarse curves are visual only; collision, site and quest positions are stable.
+func _path_alpha(p: Vector2) -> float:
+	var edge = sin(p.x*.087+p.y*.031)*4.0+sin(p.y*.118-p.x*.04)*3.0
+	var cover = 0.0
 	for i in range(TRAILS.size()):
 		var path = TRAILS[i]
 		for j in range(path.size()-1):
+			var distance=p.distance_to(Geometry2D.get_closest_point_to_segment(p,path[j],path[j+1]))
+			var radius:float=PATH_WIDTHS[i]*.5+edge
+			cover=maxf(cover,1.0-smoothstep(radius-9.0,radius+11.0,distance))
+	return cover
+
+func _river_alpha(p:Vector2) -> Vector2:
+	# Wavy visual shoreline, staying within a few units of the real collision.
+	var left=1260.0+sin(p.y*.018)*7.0+sin(p.y*.071)*3.0
+	var right=1405.0+sin(p.y*.014+.7)*7.0+sin(p.y*.061)*3.0
+	var water=smoothstep(left-3.0,left+6.0,p.x)*(1.0-smoothstep(right-6.0,right+3.0,p.x))
+	var shore=1.0-smoothstep(5.0,24.0,minf(absf(p.x-left),absf(p.x-right)))
+	return Vector2(shore,water)
+
+func _init() -> void:
+	var candidates: Dictionary = {}
+	for i in range(TRAILS.size()):
+		var path=TRAILS[i]
+		for j in range(path.size()-1):
 			var a: Vector2=path[j]
 			var b: Vector2=path[j+1]
-			var radius: float=PATH_WIDTHS[i]*.5
-			var box=Rect2(a.min(b),a.max(b)-a.min(b)).grow(radius+16)
+			var box=Rect2(a.min(b),a.max(b)-a.min(b)).grow(PATH_WIDTHS[i]*.5+40)
 			for x in range(floori(box.position.x/16),ceili(box.end.x/16)):
 				for y in range(floori(box.position.y/16),ceili(box.end.y/16)):
-					var cell=Vector2(x,y)*16
-					var center=cell+Vector2(8,8)
-					if center.distance_to(Geometry2D.get_closest_point_to_segment(center,a,b))<=radius:
-						paving[cell]=true
-	for cell in paving:
-		path_cells.append(cell)
+					candidates[Vector2(x,y)*16]=true
+	for cell in candidates:
+		var cover=PackedFloat32Array()
+		for corner in CELL_CORNERS:
+			cover.append(_path_alpha(cell+corner))
+		if cover[0]+cover[1]+cover[2]+cover[3]>.002:
+			path_cells.append(cell)
+			path_cover[cell]=cover
+	for x in range(76,91):
+		for y in range(125):
+			var cell=Vector2(x,y)*16
+			var banks=PackedFloat32Array()
+			var waters=PackedFloat32Array()
+			for corner in CELL_CORNERS:
+				var alpha=_river_alpha(cell+corner)
+				banks.append(alpha.x)
+				waters.append(alpha.y)
+			if banks[0]+banks[1]+banks[2]+banks[3]>.002: bank_cover[cell]=banks
+			if waters[0]+waters[1]+waters[2]+waters[3]>.002: water_cover[cell]=waters
 	for site in SITES:
 		blockers.append(Rect2(site.house + Vector2(5,10),Vector2(176,112)))
 	# Two river bank segments; the bridge is a real, passable gap.
@@ -99,6 +138,38 @@ func _init() -> void:
 		if good:
 			stones.append(p)
 			blockers.append(Rect2(p-Vector2(12,9),Vector2(24,18)))
+
+	# Shared depth order fixes overlapping cottages, rocks and trunks.
+	for i in range(trees.size()):
+		furnishings.append({"kind":"tree","at":trees[i],"variant":i%7})
+	for p in stones:
+		furnishings.append({"kind":"stone","at":p})
+	for site in SITES:
+		furnishings.append({"kind":"house","at":site.house+Vector2(93,125),"site":site})
+	furnishings.append({"kind":"fountain","at":Vector2(655,685)})
+	furnishings.append({"kind":"ruins","at":Vector2(2740,244)})
+	furnishings.sort_custom(func(a,b): return a.at.y<b.at.y)
+	# Low nonblocking vegetation fills empty grass without modifying the
+	# deterministic gameplay terrain, encounters or any saved coordinates.
+	var decoration_rng=RandomNumberGenerator.new()
+	decoration_rng.seed=48371
+	for i in range(180):
+		var p=Vector2(decoration_rng.randf_range(70,3130),decoration_rng.randf_range(55,1940))
+		if p.x>1216 and p.x<1450: continue
+		if _path_alpha(p)>.04: continue
+		var clear=true
+		for obj in PICKUPS+ENCOUNTERS+SITES:
+			if p.distance_to(obj.at)<95: clear=false
+		for site in SITES:
+			if Rect2(site.house-Vector2(20,60),Vector2(226,210)).has_point(p): clear=false
+		if p.distance_to(SPAWN)<100: clear=false
+		if clear:
+			undergrowth.append({"at":p,"index":10 if i%5 else 3,"height":decoration_rng.randf_range(20,36)})
+	for i in range(24):
+		var y=80.0+i*80.0
+		if y>710.0 and y<980.0: continue
+		for x in [1226.0,1439.0]:
+			undergrowth.append({"at":Vector2(x+decoration_rng.randf_range(-9,9),y+decoration_rng.randf_range(-15,15)),"index":10 if i%4 else 3,"height":decoration_rng.randf_range(19,33)})
 
 func move(from: Vector2, motion: Vector2) -> Vector2:
 	var p = from
@@ -156,16 +227,41 @@ func near(p: Vector2, inventory: Dictionary, stage: int) -> Dictionary:
 func camera(p: Vector2, viewport_size: Vector2 = Vector2(1280,720)) -> Vector2:
 	return (p-viewport_size*.5).clamp(Vector2.ZERO,(SIZE-viewport_size).max(Vector2.ZERO))
 
-func _tree(c: CanvasItem,p:Vector2,variant:int) -> void:
-	c.draw_circle(p+Vector2(7,-2),25,Color(.025,.055,.035,.34))
-	var index = 2 if variant==4 else variant%2
-	Woodland.prop(c,index,p,126.0+float(variant)*9.0)
+func _tree_height(variant:int) -> float:
+	return [169.0,151.0,207.0,155.0,188.0,178.0,211.0][variant]
 
-func _house(c:CanvasItem,site:Dictionary) -> void:
+func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
+	var h=_tree_height(variant)
+	var index=[0,1,2,0,1,2,0][variant]
+	var faded=hero.y<p.y and hero.y>p.y-h and absf(hero.x-p.x)<h*.33
+	var tint=Color(1,1,1,.58 if faded else 1)
+	Woodland.prop(c,index,p,h,tint)
+
+func _house(c:CanvasItem,site:Dictionary,hero:Vector2) -> void:
 	var index = {"arena":4,"lab":5,"mentor":6,"heal":7}[site.id]
 	var feet: Vector2=site.house+Vector2(93,125)
-	c.draw_circle(feet-Vector2(0,16),76,Color(.02,.05,.035,.22))
-	Woodland.prop(c,index,feet,175.0)
+	var faded=hero.y<feet.y and hero.y>feet.y-185 and absf(hero.x-feet.x)<90
+	Woodland.prop(c,index,feet,185.0,Color(1,1,1,.65 if faded else 1))
+
+func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
+	var p:Vector2=item.at
+	match item.kind:
+		"tree": _tree(c,p,item.variant,hero)
+		"house": _house(c,item.site,hero)
+		"stone": Woodland.prop(c,3,p,34.0)
+		"fountain": Woodland.prop(c,9,p,87)
+		"ruins": Woodland.prop(c,8,p,176)
+
+func _furnishing_shadow(c:CanvasItem,item:Dictionary) -> void:
+	var p:Vector2=item.at
+	match item.kind:
+		"tree":
+			var h=_tree_height(item.variant)
+			Woodland.shadow(c,ground_shadow,p+Vector2(13,-12),Vector2(h*.91,h*.50),.86)
+		"house": Woodland.shadow(c,ground_shadow,p+Vector2(12,-15),Vector2(227,116),.96)
+		"stone": Woodland.shadow(c,ground_shadow,p+Vector2(4,-2),Vector2(55,32))
+		"fountain": Woodland.shadow(c,ground_shadow,p+Vector2(6,-8),Vector2(127,59))
+		"ruins": Woodland.shadow(c,ground_shadow,p+Vector2(12,-10),Vector2(215,82))
 
 func _house_marker(c: CanvasItem,site: Dictionary) -> void:
 	c.draw_circle(site.at,14,Color("#263a32"))
@@ -178,21 +274,24 @@ func _house_marker(c: CanvasItem,site: Dictionary) -> void:
 func _pickup(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	var p:Vector2=obj.at
 	var pulse=0.5+0.5*sin(t*3.0+p.x)
-	c.draw_circle(p,18+pulse*3,Color(.88,.77,.40,.08))
+	Woodland.shadow(c,ground_shadow,p+Vector2(2,3),Vector2(36,21))
 	if obj.kind=="twig":
-		Art.line(c,p+Vector2(-11,6),p+Vector2(11,-8),Color("#b19561"),4)
-		Art.line(c,p+Vector2(1,-3),p+Vector2(1,-12),Color("#a58d5d"),2)
+		Art.line(c,p+Vector2(-12,7),p+Vector2(12,-9),Color("#302c1d"),6)
+		Art.line(c,p+Vector2(-12,5),p+Vector2(12,-11),Color("#a2804c"),3)
+		Art.line(c,p+Vector2(-2,0),p+Vector2(-6,-10),Color("#765938"),3)
+		Art.line(c,p+Vector2(5,-5),p+Vector2(14,-2),Color("#96774a"),2)
 	elif obj.kind=="herb":
-		Art.line(c,p+Vector2(0,10),p+Vector2(0,-13),Color("#8ebf6d"),3)
-		for i in [-1,1]:
-			Art.poly(c,[p,p+Vector2(i*13,-13),p+Vector2(i*15,1)],Color("#a3c57b"))
+		Woodland.prop(c,10,p+Vector2(0,6),25.0,Color("#e0f0c8"))
 	elif obj.kind=="core":
-		Art.poly(c,[p+Vector2(0,-15),p+Vector2(11,-3),p+Vector2(0,13),p+Vector2(-11,-3)],Color("#e5a66b"))
-		c.draw_circle(p+Vector2(-2,-4),4,Color("#fff0b9"))
+		c.draw_circle(p,16,Color(.9,.59,.21,.07+pulse*.05))
+		Art.poly(c,[p+Vector2(0,-15),p+Vector2(11,-3),p+Vector2(0,13),p+Vector2(-11,-3)],Color("#a96d39"))
+		Art.poly(c,[p+Vector2(0,-15),p+Vector2(11,-3),p,p+Vector2(-11,-3)],Color("#eab86c"))
+		Art.poly(c,[p+Vector2(0,-15),p,p+Vector2(-11,-3)],Color("#f5d493"))
 	else:
-		c.draw_circle(p,11,Color("#bb9f63"))
-		c.draw_circle(p,7,Color("#e7c27b"))
-	c.draw_circle(p+Vector2(0,-20-pulse*4),2,Color("#e8ce85"))
+		Art.poly(c,[p+Vector2(-6,-8),p+Vector2(6,-8),p+Vector2(12,2),p+Vector2(8,10),p+Vector2(-8,10),p+Vector2(-12,2)],Color("#9c7140"))
+		Art.line(c,p+Vector2(-7,-7),p+Vector2(7,-7),Color("#d4ad66"),3)
+	# Keep the faint interaction glint so items remain distinguishable from scenery.
+	c.draw_circle(p+Vector2(0,-22-pulse*4),2.2,Color("#e8ce85"))
 
 func _beast(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	var p:Vector2=encounter_position(obj)
@@ -203,62 +302,75 @@ func _beast(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	c.draw_circle(p-Vector2(0,h+8),4,Color("#efb079"))
 
 func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2=Rect2(0,0,1280,720)) -> void:
-	var visible=Rect2(cam-Vector2(160,220),bounds.size+Vector2(320,440))
+	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
 	c.draw_set_transform(bounds.position-cam)
 	c.draw_rect(Rect2(Vector2.ZERO,SIZE),Color("#263b2b"))
-	var tile=Woodland.TILE
-	for x in range(maxi(0,floori(cam.x/tile)-1),mini(17,ceili((cam.x+bounds.size.x)/tile)+1)):
-		for y in range(maxi(0,floori(cam.y/tile)-1),mini(11,ceili((cam.y+bounds.size.y)/tile)+1)):
+	# Larger terrain tiles reduce the visual wallpaper effect. Keep the change
+	# between town and deep forest behind the river.
+	var tile=320.0
+	for x in range(maxi(0,floori(cam.x/tile)-1),mini(10,ceili((cam.x+bounds.size.x)/tile)+1)):
+		for y in range(maxi(0,floori(cam.y/tile)-1),mini(7,ceili((cam.y+bounds.size.y)/tile)+1)):
 			var p=Vector2(x,y)*tile
-			Woodland.terrain(c,0 if p.x<1260 else 1,Rect2(p,Vector2(tile,tile)),Color.WHITE.darkened(float((x*13+y*7)%5)*.018))
+			Woodland.terrain(c,0 if p.x<1260 else 1,Rect2(p,Vector2(tile,tile)),Color.WHITE.darkened(float((x*13+y*7)%7)*.012))
 	for p in path_cells:
 		if visible.has_point(p):
-			Woodland.terrain_patch(c,2,Rect2(p,Vector2(16,16)))
-	# River and stone bridge retain the precise existing collision gap.
-	c.draw_rect(Rect2(1240,0,185,2000),Color("#544d3b"))
-	for y in range(maxi(0,floori(cam.y/tile)-1),mini(11,ceili((cam.y+bounds.size.y)/tile)+1)):
-		Woodland.terrain(c,3,Rect2(1260,y*tile,145,tile))
-		for edge in [1254,1405]:
-			c.draw_rect(Rect2(edge,y*tile,6,tile),Color("#837d5a"))
+			Woodland.terrain_patch_blend(c,2,Rect2(p,Vector2(16,16)),path_cover[p],Color("#d6d4be"))
+	# Stones and water blend into the terrain instead of being solid stripes.
+	for p in bank_cover:
+		if visible.has_point(p):
+			Woodland.terrain_patch_blend(c,2,Rect2(p,Vector2(16,16)),bank_cover[p],Color("#9f9d7f"))
+	for p in water_cover:
+		if visible.has_point(p):
+			Woodland.terrain_patch_blend(c,3,Rect2(p,Vector2(16,16)),water_cover[p],Color("#d1e0db"))
 	for j in range(maxi(0,floori(cam.y/52)-1),mini(40,ceili((cam.y+bounds.size.y)/52)+1)):
-		var p=Vector2(1271+(j*31)%79,j*52+fposmod(t*8,52))
-		Art.line(c,p,p+Vector2(32,2),Color(.67,.83,.79,.24),2)
-	var bridge=Rect2(1233,781,200,140)
-	Woodland.terrain(c,2,bridge,Color("#dbd2c1"))
+		var p=Vector2(1277+(j*31)%79,j*52+fposmod(t*8,52))
+		Art.line(c,p,p+Vector2(24,3),Color(.67,.83,.79,.20),2)
+
+	# Same bridge crossing geometry, with darker material and stone parapets.
+	Woodland.shadow(c,ground_shadow,Vector2(1335,868),Vector2(238,172),.9)
+	Woodland.terrain(c,2,Rect2(1233,781,200,140),Color("#aaa693"))
 	for y in [781,915]:
-		c.draw_rect(Rect2(1228,y,208,9),Color("#877b60"))
-		c.draw_rect(Rect2(1228,y,208,3),Color("#b7ad8d"))
-		for x in range(1230,1440,38):
-			c.draw_rect(Rect2(x,y-6,11,16),Color("#9c9176"))
-	# Landmark art is decorative; keep the existing spawn and routes walkable.
-	Woodland.prop(c,9,Vector2(655,685),87)
-	Woodland.prop(c,8,Vector2(2740,244),176)
-	c.draw_arc(Vector2(2740,350),145,0,TAU,100,Color("#9e8053"),3)
-	c.draw_arc(Vector2(2740,350),124,0,TAU,100,Color("#68674c"),2)
+		c.draw_rect(Rect2(1233,y+5,200,7),Color("#3d4035"))
+		Woodland.terrain(c,2,Rect2(1232,y-4,202,9),Color("#c5c1a3"))
+		for x in range(1236,1430,38):
+			Woodland.prop(c,3,Vector2(x,y+10),18.0,Color("#b9b7a0"))
+
+	# World depth starts with contact shadows; all solid props use foot ordering.
+	for item in furnishings:
+		if visible.has_point(item.at): _furnishing_shadow(c,item)
+	for item in undergrowth:
+		if visible.has_point(item.at):
+			Woodland.prop(c,item.index,item.at,item.height,Color("#c1c6a7"))
 	for i in range(trees.size()):
 		var p=trees[i]+Vector2(-29,5)
 		if i%3==0 and visible.has_point(p):
-			Woodland.prop(c,10,p,30.0+float(i%4)*5.0)
-	for site in SITES:
-		if visible.has_point(site.at) and site.house.y+125<hero.y: _house(c,site)
-	for p in stones:
-		if visible.has_point(p):
-			Woodland.prop(c,3,p,34.0)
+			Woodland.prop(c,10,p,30.0+float(i%4)*5.0,Color("#c4c7ae"))
+	# The boss marker is faint, and disappears permanently after defeat.
+	if stage<4:
+		for i in range(8):
+			c.draw_arc(Vector2(2740,350),132,i*TAU/8.0,i*TAU/8.0+.45,14,Color(.63,.5,.29,.23),2,true)
 	for obj in PICKUPS:
 		if visible.has_point(obj.at) and not looted.has(obj.id): _pickup(c,obj,t)
-	for obj in ENCOUNTERS:
-		if visible.has_point(obj.at) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4): _beast(c,obj,t)
-	for i in range(trees.size()):
-		if trees[i].y<hero.y and visible.has_point(trees[i]): _tree(c,trees[i],i%5)
+	_draw_depth(c,visible,hero,t,stage,false)
 	c.draw_set_transform(Vector2.ZERO)
 
-func foreground(c:CanvasItem,cam:Vector2,hero:Vector2,bounds:Rect2=Rect2(0,0,1280,720)) -> void:
-	var visible=Rect2(cam-Vector2(160,220),bounds.size+Vector2(320,440))
+func _draw_depth(c:CanvasItem,visible:Rect2,hero:Vector2,t:float,stage:int,fore:bool) -> void:
+	var layers:Array[Dictionary]=[]
+	for item in furnishings:
+		if visible.has_point(item.at) and (item.at.y>=hero.y)==fore: layers.append(item)
+	for obj in ENCOUNTERS:
+		var p=encounter_position(obj)
+		if visible.has_point(p) and (p.y>=hero.y)==fore and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
+			layers.append({"kind":"beast","at":p,"obj":obj})
+	layers.sort_custom(func(a,b): return a.at.y<b.at.y)
+	for item in layers:
+		if item.kind=="beast": _beast(c,item.obj,t)
+		else: _furnish(c,item,hero)
+
+func foreground(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,stage:int,bounds:Rect2=Rect2(0,0,1280,720)) -> void:
+	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
 	c.draw_set_transform(bounds.position-cam)
-	for site in SITES:
-		if visible.has_point(site.at) and site.house.y+125>=hero.y: _house(c,site)
-	for i in range(trees.size()):
-		if trees[i].y>=hero.y and visible.has_point(trees[i]): _tree(c,trees[i],i%5)
+	_draw_depth(c,visible,hero,t,stage,true)
 	for site in SITES:
 		if visible.has_point(site.at): _house_marker(c,site)
 	c.draw_set_transform(Vector2.ZERO)

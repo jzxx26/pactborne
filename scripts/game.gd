@@ -501,7 +501,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.4",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.5",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -584,7 +584,7 @@ func draw_hub() -> void:
 	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds)
 	Woodland.companion(self,companion_pos-cam+bounds.position,model.fire,player_face,elapsed)
 	draw_world_player(hero-cam+bounds.position)
-	world.foreground(self,cam,hero,bounds)
+	world.foreground(self,cam,hero,elapsed,model.stage,bounds)
 	# Compact HUD leaves the scenery unobstructed.
 	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
 	tx(bounds.position+Vector2(36,44),"BRACKENREACH" if hero.x<1260 else "THE WILDS",20,GOLD)

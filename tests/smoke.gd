@@ -155,9 +155,36 @@ func run_tests() -> void:
 		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.PROPS.get_size()).encloses(Woodland.region(i,Woodland.PROP_BOUNDS))
 		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.ACTORS.get_size()).encloses(Woodland.region(i,Woodland.ACTOR_BOUNDS))
 	check(valid_atlases and Woodland.TERRAIN.get_size()==Vector2(1254,1254) and Woodland.ARENA.get_size()==Vector2(1672,941),"Woodland textures load and atlas regions remain inside their sources")
+	# Regression for the white source-matte halo reported on Android. The three
+	# foliage cells must keep substantial visible artwork, transparent gutters,
+	# and very few opaque near-white/neutral pixels (they are not snow sprites).
+	var prop_image = Woodland.PROPS.get_image()
+	var clean_trees = true
+	for i in range(3):
+		var solid = 0
+		var pale = 0
+		for y in range(362):
+			for x in range(i*362,(i+1)*362):
+				var pixel = prop_image.get_pixel(x,y)
+				if pixel.a > .5:
+					solid += 1
+					var low = minf(pixel.r,minf(pixel.g,pixel.b))
+					var high = maxf(pixel.r,maxf(pixel.g,pixel.b))
+					if low > 150.0/255.0 and high-low < 50.0/255.0:
+						pale += 1
+		clean_trees = clean_trees and solid > 18000 and solid < 80000 and pale < solid*.01
+		clean_trees = clean_trees and prop_image.get_pixel(i*362,0).a < .01
+	check(clean_trees,"Woodland foliage retains its silhouettes without opaque white matte halos")
 	check(Woodland.hero_frame(Vector2.DOWN,false,5.0)==0 and Woodland.hero_frame(Vector2.UP,false,5.0)==3 and Woodland.hero_frame(Vector2.LEFT,false,5.0)==6,"Explorer idle poses follow all four directions")
 	check(Woodland.hero_frame(Vector2.DOWN,true,.16)==1 and Woodland.hero_frame(Vector2.UP,true,.42)==5 and Woodland.hero_frame(Vector2.RIGHT,true,.16)==7,"Directional walk animation selects step frames")
 	check(world.path_cells.has(Vector2(640,768)) and not world.path_cells.has(Vector2(16,16)),"Paving follows existing routes instead of filling the map")
+	var feathered=false
+	for cover in world.path_cover.values():
+		for value in cover:
+			if value>.05 and value<.95: feathered=true
+	check(feathered,"Paths have soft coverage at their edges")
+	check(world._river_alpha(Vector2(1332,400)).y>.99 and world._river_alpha(Vector2(1190,400)).y<.01,"River art stays within its existing banks")
+	check(world.undergrowth.size()>30 and world.furnishings.size()>world.trees.size(),"Decorative vegetation and depth-sorted props are present")
 	check(world.move(Vector2(1245,400),Vector2(18,0)).x<1260,"River blocks off-bridge movement")
 	var crossing=Vector2(1190,850)
 	for i in range(18): crossing=world.move(crossing,Vector2(18,0))

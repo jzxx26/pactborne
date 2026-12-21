@@ -42,15 +42,31 @@ static func hero_frame(direction: Vector2, moving: bool, time: float) -> int:
 	if absf(direction.x)>absf(direction.y): return 6+step
 	return 3+step if direction.y<0 else step
 
+static func shadow_texture() -> GradientTexture2D:
+	var gradient=Gradient.new()
+	gradient.offsets=PackedFloat32Array([0.0,.38,1.0])
+	gradient.colors=PackedColorArray([Color(.01,.025,.018,.56),Color(.01,.025,.018,.32),Color(.01,.025,.018,0.0)])
+	var texture=GradientTexture2D.new()
+	texture.width=128
+	texture.height=128
+	texture.fill=GradientTexture2D.FILL_RADIAL
+	texture.fill_from=Vector2(.5,.5)
+	texture.fill_to=Vector2(1.0,.5)
+	texture.gradient=gradient
+	return texture
+
+static func shadow(c: CanvasItem, texture: Texture2D, center: Vector2, size: Vector2, opacity: float = 1.0) -> void:
+	c.draw_texture_rect(texture,Rect2(center-size*.5,size),false,Color(1,1,1,opacity))
+
 static func hero(c: CanvasItem, feet: Vector2, direction: Vector2, moving: bool, time: float) -> void:
 	var frame = hero_frame(direction,moving,time)
 	c.draw_circle(feet+Vector2(0,-2),16,Color(.02,.045,.035,.45))
-	actor(c,frame,feet,66,Color.WHITE,-1.0 if frame>=6 and direction.x<0 else 1.0)
+	actor(c,frame,feet,76,Color.WHITE,-1.0 if frame>=6 and direction.x<0 else 1.0)
 
 static func companion(c: CanvasItem, feet: Vector2, awakened: bool, facing: float, time: float) -> void:
 	var offset = Vector2(0,sin(time*5.0)*1.5)
 	c.draw_circle(feet-Vector2(0,3),12,Color(.02,.04,.035,.28))
-	actor(c,10 if awakened else 9,feet+offset,24 if awakened else 15,Color.WHITE,facing)
+	actor(c,10 if awakened else 9,feet+offset,28 if awakened else 18,Color.WHITE,facing)
 
 static func terrain(c: CanvasItem, index: int, dest: Rect2, tint: Color = Color.WHITE) -> void:
 	var src = Rect2(Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL,Vector2(TERRAIN_CELL,TERRAIN_CELL))
@@ -63,6 +79,18 @@ static func terrain_patch(c: CanvasItem,index: int,dest: Rect2,tint: Color = Col
 	var off=Vector2(fposmod(dest.position.x,TILE),fposmod(dest.position.y,TILE))
 	var src=Rect2(origin+off*TERRAIN_CELL/TILE,dest.size*TERRAIN_CELL/TILE)
 	c.draw_texture_rect_region(TERRAIN,dest,src,tint,false,true)
+
+static func terrain_patch_blend(c: CanvasItem,index: int,dest: Rect2,cover: PackedFloat32Array,tint: Color = Color.WHITE) -> void:
+	var origin=Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL
+	var off=Vector2(fposmod(dest.position.x,TILE),fposmod(dest.position.y,TILE))
+	var src=Rect2(origin+off*TERRAIN_CELL/TILE,dest.size*TERRAIN_CELL/TILE)
+	var points=PackedVector2Array([dest.position,Vector2(dest.end.x,dest.position.y),dest.end,Vector2(dest.position.x,dest.end.y)])
+	var uv=PackedVector2Array([src.position,Vector2(src.end.x,src.position.y),src.end,Vector2(src.position.x,src.end.y)])
+	var colors=PackedColorArray()
+	for i in range(4):
+		uv[i] /= TERRAIN.get_size()
+		colors.append(Color(tint.r,tint.g,tint.b,tint.a*cover[i]))
+	c.draw_polygon(points,colors,uv,TERRAIN)
 
 static func arena(c: CanvasItem, bounds: Rect2, elapsed: float) -> void:
 	# Cover any landscape aspect ratio while aligning the illustrated path

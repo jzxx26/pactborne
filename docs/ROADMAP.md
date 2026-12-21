@@ -2,7 +2,7 @@
 
 This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
 
-## Baseline: v0.2.4 playtest
+## Baseline: v0.2.5 playtest
 - [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
 - [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
 - [x] Landscape viewport expansion and immersive Android setting; desktop F11.
@@ -17,6 +17,7 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v0.2.3 top-anchored, keyboard-aware naming layout; regression tests with wide views, simulated keyboard and resized viewport.
 - [ ] Confirm the naming fix on physical Android and desktop.
 - [x] Approved original pixel-inspired woodland art direction. First pass: ground, cottages, forest props, directional explorer frames, pre-/post-Fire companion appearance and moonlit arena backdrop. Existing collisions, encounters and progression preserved.
+- [x] v0.2.5: remove white matte halos from the woodland props after Android playtest; blend winding paths and riverbanks, improve bridge and ground shadows, add low undergrowth and depth sorting. Retain original atlas and collision coordinates.
 - [ ] Playtest the new atlas rendering on Android and PC, tune sprite scale, foliage readability, terrain seams and performance. Next: dedicated side-view combat sprite sets and effects, followed by original UI and story art. Keep content expansion separate until presentation is satisfying.
 
 ## Milestone A — make existing loot and battles meaningful
