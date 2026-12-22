@@ -266,7 +266,27 @@ func run_tests() -> void:
 		mesh_quads+=chunk.mesh.surface_get_array_len(0)/4
 	check(mesh_quads==quads and quads>1000 and total_meshes<25 and nearby_meshes<=12,"All ground quads are cached in a small number of visible atlas meshes")
 	check(world.shadow_batches.quad_count==2*world.furnishings.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Directional and contact shadows plus undergrowth are cached once")
-	check(world.cast_batches.quad_count==world.trees.size()+World.SITES.size()+1 and world.cast_batches.chunks.size()<=20,"Projected canopy silhouettes share a small batched mesh set")
+	# The overlapping projected shadows from v0.3.1 looked like floating
+	# sprites. Ensure each foundation/root contact is below its actual sprite
+	# and the low-alpha falloff stays close to the base, not down the path.
+	var close_shadows=true
+	var foundation_shapes=true
+	var subtle_shadows=true
+	for item in world.furnishings:
+		var layers=world.prop_shadow_layers(item)
+		close_shadows=close_shadows and layers.size()==2
+		for layer in layers:
+			close_shadows=close_shadows and layer.rect.has_point(item.at) and layer.rect.end.y-item.at.y<=23
+			subtle_shadows=subtle_shadows and layer.opacity>0 and layer.opacity<=.85
+			foundation_shapes=foundation_shapes and layer.foundation==(item.kind in ["house","ruins"])
+		subtle_shadows=subtle_shadows and layers[0].opacity<=.25 and layers[1].opacity>layers[0].opacity
+	check(close_shadows,"Both scenery shadow layers touch the real footprint and stay close to the base")
+	check(foundation_shapes,"Cottages and ruins use rounded foundation masks; natural props use ellipses")
+	check(subtle_shadows,"Broad fill stays weak and contact shade gets the stronger weight")
+	var shadow_masks=Woodland.prop_shadow_image()
+	var n=Woodland.PROP_SHADOW_CELL
+	check(shadow_masks.get_pixel(n/2,n/2).a<=.43 and shadow_masks.get_pixel(n+n/2,n/2).a<=.43 and shadow_masks.get_pixel(0,n/2).a==0 and shadow_masks.get_pixel(2*n-1,n/2).a==0,"Shadow masks are translucent with fully transparent outside edges")
+	check(shadow_masks.get_pixel(n+int(n*.22),n/2).a>shadow_masks.get_pixel(int(n*.22),n/2).a,"Foundation mask gives an even shadow along the base rather than an oval puddle")
 	print("World render geometry: ",quads," ground quads in ",total_meshes," chunks; ",nearby_meshes," visible for wide river crossing")
 	check(world.path_cells.has(Vector2(640,768)) and not world.path_cells.has(Vector2(16,16)),"Paving follows existing routes instead of filling the map")
 	var feathered=false
@@ -304,7 +324,7 @@ func run_tests() -> void:
 	check(pet_index>=0 and hero_index>pet_index,"Companion travelling behind the player correctly draws first")
 	var light_pos=world.trees[0]
 	var h=world._tree_height(0)
-	var under_canopy:Vector2=light_pos+Vector2(h*.30,h*.10)
+	var under_canopy:Vector2=world._tree_shade_center(light_pos,h)
 	check(world.actor_tint(under_canopy).r<world.ambient_tint(under_canopy).r,"Actor shading responds to nearby canopy shadows")
 	var start=Vector2(650,780)
 	var walk60=start

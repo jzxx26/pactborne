@@ -73,6 +73,32 @@ static func shadow_texture() -> GradientTexture2D:
 	texture.gradient=gradient
 	return texture
 
+# Soft ambient shadow masks for scenery only. The left half is elliptical
+# (roots, stones and round objects); the right is a rounded foundation with
+# a flatter central band. The actor contact texture above stays unchanged.
+const PROP_SHADOW_CELL = 128
+
+static func prop_shadow_image() -> Image:
+	var image=Image.create(PROP_SHADOW_CELL*2,PROP_SHADOW_CELL,false,Image.FORMAT_RGBA8)
+	for y in range(PROP_SHADOW_CELL):
+		for x in range(PROP_SHADOW_CELL):
+			var uv=Vector2(float(x),float(y))/float(PROP_SHADOW_CELL-1)*2.0-Vector2.ONE
+			var radial=uv.length()
+			var foundation=Vector2(maxf(absf(uv.x)-.58,0.0)/.42,maxf(absf(uv.y)-.22,0.0)/.78).length()
+			var edge=maxf(absf(uv.x),absf(uv.y))
+			var fade=1.0-smoothstep(.90,1.0,edge)
+			var ellipse_alpha=.42*(1.0-smoothstep(.12,1.0,radial))*fade
+			var foundation_alpha=.42*(1.0-smoothstep(.12,1.0,foundation))*fade
+			image.set_pixel(x,y,Color(.075,.10,.067,ellipse_alpha))
+			image.set_pixel(x+PROP_SHADOW_CELL,y,Color(.075,.10,.067,foundation_alpha))
+	return image
+
+static func prop_shadow_texture() -> ImageTexture:
+	return ImageTexture.create_from_image(prop_shadow_image())
+
+static func prop_shadow_region(foundation:bool) -> Rect2:
+	return Rect2(PROP_SHADOW_CELL if foundation else 0,0,PROP_SHADOW_CELL,PROP_SHADOW_CELL)
+
 static func shadow(c: CanvasItem, texture: Texture2D, center: Vector2, size: Vector2, opacity: float = 1.0) -> void:
 	c.draw_texture_rect(texture,Rect2(center-size*.5,size),false,Color(1,1,1,opacity))
 

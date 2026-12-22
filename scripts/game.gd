@@ -596,7 +596,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.1",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.2",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)

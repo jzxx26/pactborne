@@ -43,9 +43,9 @@ var path_cover: Dictionary = {}
 var furnishings: Array[Dictionary] = []
 var undergrowth: Array[Dictionary] = []
 var ground_shadow = Woodland.shadow_texture()
+var prop_shadow = Woodland.prop_shadow_texture()
 var ground_batches: Batches
 var shadow_batches: Batches
-var cast_batches: Batches
 var detail_batches: Batches
 var depth_layers: Array[Dictionary] = []
 var collision_cache: Array[Rect2] = []
@@ -187,45 +187,14 @@ func _build_art_batches() -> void:
 		ground_batches.add(dest,Woodland.terrain_patch_region(2,dest),tint,path_cover[p])
 	ground_batches.finish()
 
-	shadow_batches=Batches.new(ground_shadow)
-	var shadow_src=Rect2(Vector2.ZERO,ground_shadow.get_size())
+	# Low-contrast footprint masks put the visible contact AT the sprite base.
+	# No third projected sprite silhouette: stacking it with soft shadows
+	# made the previous cottages look suspended above a dark puddle.
+	shadow_batches=Batches.new(prop_shadow)
 	for item in furnishings:
-		var p:Vector2=item.at
-		var center:Vector2=p
-		var size:Vector2=Vector2.ZERO
-		var contact:Vector2=Vector2.ZERO
-		var opacity=.9
-		match item.kind:
-			"tree":
-				var h=_tree_height(item.variant)
-				center=p+Vector2(h*.30,h*.10); size=Vector2(h*1.20,h*.58); contact=Vector2(h*.40,h*.22)
-			"house":
-				center=p+Vector2(52,17); size=Vector2(270,112); contact=Vector2(202,60)
-			"stone":
-				center=p+Vector2(12,6); size=Vector2(60,34); contact=Vector2(36,15)
-			"fountain":
-				center=p+Vector2(22,9); size=Vector2(144,72); contact=Vector2(94,34)
-			"ruins":
-				center=p+Vector2(45,16); size=Vector2(245,106); contact=Vector2(183,48)
-		if size.x>0:
-			shadow_batches.add(Rect2(center-size*.5,size),shadow_src,Color(1,1,1,opacity))
-			shadow_batches.add(Rect2(p-contact*.5+Vector2(0,-2),contact),shadow_src,Color(1,1,1,1))
+		for layer in prop_shadow_layers(item):
+			shadow_batches.add(layer.rect,Woodland.prop_shadow_region(layer.foundation),Color(1,1,1,layer.opacity))
 	shadow_batches.finish()
-	cast_batches=Batches.new(Woodland.PROPS)
-	for item in furnishings:
-		if item.kind not in ["tree","house","ruins"]: continue
-		var p:Vector2=item.at
-		var h:float=_tree_height(item.variant) if item.kind=="tree" else (185.0 if item.kind=="house" else 176.0)
-		var index:int=[0,1,2,0,1,2,0][item.variant] if item.kind=="tree" else ({"arena":4,"lab":5,"mentor":6,"heal":7}[item.site.id] if item.kind=="house" else 8)
-		var src=Woodland.region(index,Woodland.PROP_BOUNDS)
-		var half_width=src.size.x*h/src.size.y*.50
-		# Project the vertical sprite onto the ground along one light direction.
-		var cast=Vector2(h*.50,h*.23)
-		var near_left=p-Vector2(half_width,0)
-		var near_right=p+Vector2(half_width,0)
-		var points=PackedVector2Array([near_left+cast,near_right+cast,near_right,near_left])
-		cast_batches.add_quad(p,points,src,Color(.03,.055,.035,.21),PackedFloat32Array([.42,.42,1.0,1.0]))
-	cast_batches.finish()
 	detail_batches=Batches.new(Woodland.PROPS)
 	for item in undergrowth:
 		_add_detail(item.index,item.at,item.height,Color("#c1c6a7"))
@@ -233,6 +202,64 @@ func _build_art_batches() -> void:
 		if i%3==0:
 			_add_detail(10,trees[i]+Vector2(-29,5),30.0+float(i%4)*5.0,Color("#c4c7ae"))
 	detail_batches.finish()
+
+# Decorative shadow rectangles are independent of collision geometry.
+# The rearward center puts most contact shading underneath the actual base.
+func _tree_shade_center(p:Vector2,h:float) -> Vector2:
+	return p+Vector2(h*.10,-h*.025)
+
+func _tree_shade_size(h:float) -> Vector2:
+	return Vector2(h*.72,h*.24)
+
+func prop_shadow_layers(item:Dictionary) -> Array[Dictionary]:
+	var p:Vector2=item.at
+	var soft_center=p
+	var soft_size=Vector2.ZERO
+	var contact_center=p
+	var contact_size=Vector2.ZERO
+	var foundation=false
+	var soft_opacity=.25
+	var contact_opacity=.85
+	match item.kind:
+		"tree":
+			var h=_tree_height(item.variant)
+			var broadleaf=int(item.variant)%3==2
+			soft_center=_tree_shade_center(p,h)
+			soft_size=_tree_shade_size(h)
+			contact_center=p+Vector2(h*.025,-h*.028)
+			contact_size=Vector2(h*(.56 if broadleaf else .42),h*.135)
+		"house":
+			var index:int={"arena":4,"lab":5,"mentor":6,"heal":7}[item.site.id]
+			var width=Woodland.PROP_BOUNDS[index].size.x*185.0/Woodland.PROP_BOUNDS[index].size.y
+			foundation=true
+			soft_center=p+Vector2(5,-10)
+			soft_size=Vector2(width*1.06,44)
+			contact_center=p+Vector2(0,-9)
+			contact_size=Vector2(width*.94,26)
+			soft_opacity=.22
+		"stone":
+			soft_center=p+Vector2(3,-2)
+			soft_size=Vector2(53,20)
+			contact_center=p+Vector2(0,-3)
+			contact_size=Vector2(39,13)
+			contact_opacity=.70
+		"fountain":
+			soft_center=p+Vector2(4,-7)
+			soft_size=Vector2(129,37)
+			contact_center=p+Vector2(0,-7)
+			contact_size=Vector2(110,25)
+		"ruins":
+			foundation=true
+			soft_center=p+Vector2(6,-9)
+			soft_size=Vector2(225,42)
+			contact_center=p+Vector2(0,-8)
+			contact_size=Vector2(205,27)
+		_:
+			return []
+	return [
+		{"rect":Rect2(soft_center-soft_size*.5,soft_size),"foundation":foundation,"opacity":soft_opacity},
+		{"rect":Rect2(contact_center-contact_size*.5,contact_size),"foundation":foundation,"opacity":contact_opacity}
+	]
 
 func _add_detail(index:int,feet:Vector2,height:float,tint:Color) -> void:
 	var src=Woodland.region(index,Woodland.PROP_BOUNDS)
@@ -319,11 +346,11 @@ func actor_tint(p:Vector2) -> Color:
 	for i in range(trees.size()):
 		var tree=trees[i]
 		var h=_tree_height(i%7)
-		if absf(p.x-tree.x)>h*.75 or absf(p.y-tree.y)>h*.50: continue
-		var center=tree+Vector2(h*.3,h*.1)
-		var relative=(p-center)/Vector2(h*.62,h*.29)
-		shade=maxf(shade,1.0-smoothstep(.1,1.0,relative.length()))
-	return ambient_tint(p).lerp(Color(.74,.83,.80),shade*.48)
+		if absf(p.x-tree.x)>h*.50 or absf(p.y-tree.y)>h*.20: continue
+		var relative=(p-_tree_shade_center(tree,h))/(_tree_shade_size(h)*.5)
+		shade=maxf(shade,1.0-smoothstep(.12,1.0,relative.length()))
+	# Same actor palette, but match the new soft, close-to-root shadow.
+	return ambient_tint(p).lerp(Color(.74,.83,.80),shade*.25)
 
 func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
 	var h=_tree_height(variant)
@@ -404,7 +431,7 @@ func _ambient_motes(c:CanvasItem,view:Rect2,t:float) -> void:
 func _bridge(c:CanvasItem) -> void:
 	# Stone deck with a distinct raised edge and shadow across the water.
 	var deck=Rect2(1228,772,214,157)
-	Woodland.shadow(c,ground_shadow,Vector2(1350,925),Vector2(265,138),1.0)
+	Woodland.shadow(c,ground_shadow,Vector2(1338,920),Vector2(230,42),.48)
 	c.draw_rect(Rect2(deck.position+Vector2(0,11),deck.size),Color("#343c36"))
 	Woodland.terrain(c,2,Rect2(deck.position.x,deck.position.y,107,157),Color("#b9b5a3"))
 	Woodland.terrain(c,2,Rect2(deck.position.x+107,deck.position.y,107,157),Color("#c4beaa"))
@@ -425,7 +452,6 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 		_bridge(c)
 
 	shadow_batches.draw(c,view)
-	cast_batches.draw(c,view)
 	detail_batches.draw(c,view)
 	if stage<4 and visible.has_point(Vector2(2740,350)):
 		for i in range(8):
@@ -443,7 +469,7 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 				Woodland.shadow(c,ground_shadow,item.at+Vector2(3,0),Vector2(31,16),.88)
 			"beast":
 				var boss=item.obj.kind=="Ember Sentinel"
-				Woodland.shadow(c,ground_shadow,item.at+Vector2(10,5),Vector2(123,60) if boss else Vector2(73,34))
+				Woodland.shadow(c,ground_shadow,item.at+Vector2(4,-2),Vector2(108,29) if boss else Vector2(60,21),.65)
 	# One Y-sorted stream, including player, companion, creatures and props.
 	for item in depth_layers:
 		match item.kind:
