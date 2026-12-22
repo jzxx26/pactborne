@@ -40,13 +40,12 @@ var defeated: Dictionary = {}
 var clock: float = 0
 var path_cells: Array[Vector2] = []
 var path_cover: Dictionary = {}
-var bank_cover: Dictionary = {}
-var water_cover: Dictionary = {}
 var furnishings: Array[Dictionary] = []
 var undergrowth: Array[Dictionary] = []
 var ground_shadow = Woodland.shadow_texture()
 var ground_batches: Batches
 var shadow_batches: Batches
+var cast_batches: Batches
 var detail_batches: Batches
 var depth_layers: Array[Dictionary] = []
 var collision_cache: Array[Rect2] = []
@@ -76,10 +75,11 @@ func _path_alpha(p: Vector2) -> float:
 
 func _river_alpha(p:Vector2) -> Vector2:
 	# Wavy visual shoreline, staying within a few units of the real collision.
-	var left=1260.0+sin(p.y*.018)*7.0+sin(p.y*.071)*3.0
-	var right=1405.0+sin(p.y*.014+.7)*7.0+sin(p.y*.061)*3.0
-	var water=smoothstep(left-3.0,left+6.0,p.x)*(1.0-smoothstep(right-6.0,right+3.0,p.x))
-	var shore=1.0-smoothstep(5.0,24.0,minf(absf(p.x-left),absf(p.x-right)))
+	var left=1260.0+sin(p.y*.009)*9.0+sin(p.y*.045)*3.0
+	var right=1405.0+sin(p.y*.008+.7)*9.0+sin(p.y*.039)*3.0
+	var signed_depth=minf(p.x-left,right-p.x)
+	var water=smoothstep(-4.0,5.0,signed_depth)
+	var shore=1.0-smoothstep(0.0,34.0,absf(signed_depth))
 	return Vector2(shore,water)
 
 func _init() -> void:
@@ -96,21 +96,10 @@ func _init() -> void:
 	for cell in candidates:
 		var cover=PackedFloat32Array()
 		for corner in CELL_CORNERS:
-			cover.append(_path_alpha(cell+corner))
+			cover.append(_path_alpha(cell+corner)*(1.0-_river_alpha(cell+corner).y))
 		if cover[0]+cover[1]+cover[2]+cover[3]>.002:
 			path_cells.append(cell)
 			path_cover[cell]=cover
-	for x in range(76,91):
-		for y in range(125):
-			var cell=Vector2(x,y)*16
-			var banks=PackedFloat32Array()
-			var waters=PackedFloat32Array()
-			for corner in CELL_CORNERS:
-				var alpha=_river_alpha(cell+corner)
-				banks.append(alpha.x)
-				waters.append(alpha.y)
-			if banks[0]+banks[1]+banks[2]+banks[3]>.002: bank_cover[cell]=banks
-			if waters[0]+waters[1]+waters[2]+waters[3]>.002: water_cover[cell]=waters
 	for site in SITES:
 		blockers.append(Rect2(site.house + Vector2(5,10),Vector2(176,112)))
 	# Two river bank segments; the bridge is a real, passable gap.
@@ -171,11 +160,17 @@ func _init() -> void:
 		if p.distance_to(SPAWN)<100: clear=false
 		if clear:
 			undergrowth.append({"at":p,"index":10 if i%5 else 3,"height":decoration_rng.randf_range(20,36)})
-	for i in range(24):
-		var y=80.0+i*80.0
-		if y>710.0 and y<980.0: continue
-		for x in [1226.0,1439.0]:
-			undergrowth.append({"at":Vector2(x+decoration_rng.randf_range(-9,9),y+decoration_rng.randf_range(-15,15)),"index":10 if i%4 else 3,"height":decoration_rng.randf_range(19,33)})
+	# Uneven reed/stone clusters break the shoreline's former ruler-straight edge.
+	for side in [-1.0,1.0]:
+		for i in range(37):
+			var y=decoration_rng.randf_range(40,1960)
+			if y>720 and y<970: continue
+			var bank=1260.0 if side<0 else 1405.0
+			var x=bank+side*decoration_rng.randf_range(20,51)
+			var p=Vector2(x,y)
+			undergrowth.append({"at":p,"index":10 if i%4 else 3,"height":decoration_rng.randf_range(18,37)})
+			if i%5==0:
+				undergrowth.append({"at":p+Vector2(side*14,14),"index":3,"height":decoration_rng.randf_range(13,21)})
 
 	# Cache grown bounds; art batches remain static for this district.
 	for block in blockers:
@@ -184,23 +179,12 @@ func _init() -> void:
 
 func _build_art_batches() -> void:
 	ground_batches=Batches.new(Woodland.TERRAIN)
-	var tile=320.0
-	for x in range(10):
-		for y in range(7):
-			var p=Vector2(x,y)*tile
-			var dest=Rect2(p,Vector2(tile,tile))
-			ground_batches.add(dest,Woodland.terrain_region(0 if p.x<1260 else 1),Color.WHITE.darkened(float((x*13+y*7)%7)*.012))
-	# The chunk width is divisible by both 320 and 16: neighboring ground
-	# chunks never overlap, and each chunk preserves grass/path/bank/water order.
+	# The base material is a single world-space shader; keep the softened
+	# route mesh to retain accurate travel corridors and stable batching.
 	for p in path_cells:
 		var dest=Rect2(p,Vector2(16,16))
-		ground_batches.add(dest,Woodland.terrain_patch_region(2,dest),Color("#d6d4be"),path_cover[p])
-	for p in bank_cover:
-		var dest=Rect2(p,Vector2(16,16))
-		ground_batches.add(dest,Woodland.terrain_patch_region(2,dest),Color("#9f9d7f"),bank_cover[p])
-	for p in water_cover:
-		var dest=Rect2(p,Vector2(16,16))
-		ground_batches.add(dest,Woodland.terrain_patch_region(3,dest),Color("#d1e0db"),water_cover[p])
+		var tint=Color("#c5bea3").lerp(Color("#e0d2a9"),.5+.5*sin(p.x*.02+p.y*.012))
+		ground_batches.add(dest,Woodland.terrain_patch_region(2,dest),tint,path_cover[p])
 	ground_batches.finish()
 
 	shadow_batches=Batches.new(ground_shadow)
@@ -209,22 +193,39 @@ func _build_art_batches() -> void:
 		var p:Vector2=item.at
 		var center:Vector2=p
 		var size:Vector2=Vector2.ZERO
-		var opacity=1.0
+		var contact:Vector2=Vector2.ZERO
+		var opacity=.9
 		match item.kind:
 			"tree":
 				var h=_tree_height(item.variant)
-				center=p+Vector2(13,-12); size=Vector2(h*.91,h*.50); opacity=.86
+				center=p+Vector2(h*.30,h*.10); size=Vector2(h*1.20,h*.58); contact=Vector2(h*.40,h*.22)
 			"house":
-				center=p+Vector2(12,-15); size=Vector2(227,116); opacity=.96
+				center=p+Vector2(52,17); size=Vector2(270,112); contact=Vector2(202,60)
 			"stone":
-				center=p+Vector2(4,-2); size=Vector2(55,32)
+				center=p+Vector2(12,6); size=Vector2(60,34); contact=Vector2(36,15)
 			"fountain":
-				center=p+Vector2(6,-8); size=Vector2(127,59)
+				center=p+Vector2(22,9); size=Vector2(144,72); contact=Vector2(94,34)
 			"ruins":
-				center=p+Vector2(12,-10); size=Vector2(215,82)
+				center=p+Vector2(45,16); size=Vector2(245,106); contact=Vector2(183,48)
 		if size.x>0:
 			shadow_batches.add(Rect2(center-size*.5,size),shadow_src,Color(1,1,1,opacity))
+			shadow_batches.add(Rect2(p-contact*.5+Vector2(0,-2),contact),shadow_src,Color(1,1,1,1))
 	shadow_batches.finish()
+	cast_batches=Batches.new(Woodland.PROPS)
+	for item in furnishings:
+		if item.kind not in ["tree","house","ruins"]: continue
+		var p:Vector2=item.at
+		var h:float=_tree_height(item.variant) if item.kind=="tree" else (185.0 if item.kind=="house" else 176.0)
+		var index:int=[0,1,2,0,1,2,0][item.variant] if item.kind=="tree" else ({"arena":4,"lab":5,"mentor":6,"heal":7}[item.site.id] if item.kind=="house" else 8)
+		var src=Woodland.region(index,Woodland.PROP_BOUNDS)
+		var half_width=src.size.x*h/src.size.y*.50
+		# Project the vertical sprite onto the ground along one light direction.
+		var cast=Vector2(h*.50,h*.23)
+		var near_left=p-Vector2(half_width,0)
+		var near_right=p+Vector2(half_width,0)
+		var points=PackedVector2Array([near_left+cast,near_right+cast,near_right,near_left])
+		cast_batches.add_quad(p,points,src,Color(.03,.055,.035,.21),PackedFloat32Array([.42,.42,1.0,1.0]))
+	cast_batches.finish()
 	detail_batches=Batches.new(Woodland.PROPS)
 	for item in undergrowth:
 		_add_detail(item.index,item.at,item.height,Color("#c1c6a7"))
@@ -308,35 +309,57 @@ func camera(p: Vector2, viewport_size: Vector2 = Vector2(1280,720)) -> Vector2:
 func _tree_height(variant:int) -> float:
 	return [169.0,151.0,207.0,155.0,188.0,178.0,211.0][variant]
 
+func ambient_tint(p:Vector2) -> Color:
+	var lush=smoothstep(1130.0,1640.0,p.x+90.0*sin(p.y*.007))
+	var light=.5+.5*sin(p.x*.006+sin(p.y*.004))*sin(p.y*.008-p.x*.002)
+	return Color(1.04,1.02,.96).lerp(Color(.87,.95,.93),lush).lerp(Color(1.08,1.06,.99),light*.27)
+
+func actor_tint(p:Vector2) -> Color:
+	var shade=0.0
+	for i in range(trees.size()):
+		var tree=trees[i]
+		var h=_tree_height(i%7)
+		if absf(p.x-tree.x)>h*.75 or absf(p.y-tree.y)>h*.50: continue
+		var center=tree+Vector2(h*.3,h*.1)
+		var relative=(p-center)/Vector2(h*.62,h*.29)
+		shade=maxf(shade,1.0-smoothstep(.1,1.0,relative.length()))
+	return ambient_tint(p).lerp(Color(.74,.83,.80),shade*.48)
+
 func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
 	var h=_tree_height(variant)
 	var index=[0,1,2,0,1,2,0][variant]
 	var faded=hero.y<p.y and hero.y>p.y-h and absf(hero.x-p.x)<h*.33
-	var tint=Color(1,1,1,.58 if faded else 1)
+	var tint=ambient_tint(p)
+	tint.a=.60 if faded else 1.0
 	Woodland.prop(c,index,p,h,tint)
 
 func _house(c:CanvasItem,site:Dictionary,hero:Vector2) -> void:
 	var index = {"arena":4,"lab":5,"mentor":6,"heal":7}[site.id]
 	var feet: Vector2=site.house+Vector2(93,125)
 	var faded=hero.y<feet.y and hero.y>feet.y-185 and absf(hero.x-feet.x)<90
-	Woodland.prop(c,index,feet,185.0,Color(1,1,1,.65 if faded else 1))
+	var tint=ambient_tint(feet)
+	tint.a=.65 if faded else 1.0
+	Woodland.prop(c,index,feet,185.0,tint)
 
 func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 	var p:Vector2=item.at
 	match item.kind:
 		"tree": _tree(c,p,item.variant,hero)
 		"house": _house(c,item.site,hero)
-		"stone": Woodland.prop(c,3,p,34.0)
-		"fountain": Woodland.prop(c,9,p,87)
-		"ruins": Woodland.prop(c,8,p,176)
+		"stone": Woodland.prop(c,3,p,34.0,ambient_tint(p))
+		"fountain": Woodland.prop(c,9,p,87,ambient_tint(p))
+		"ruins": Woodland.prop(c,8,p,176,ambient_tint(p))
 
-func _house_marker(c: CanvasItem,site: Dictionary) -> void:
-	c.draw_circle(site.at,14,Color("#263a32"))
-	c.draw_arc(site.at,13,0,TAU,32,Color("#d2b978"),2)
-	c.draw_circle(site.at,4,Color("#e7c77d"))
-	var label_rect=Rect2(site.at+Vector2(-102,23),Vector2(204,30))
-	c.draw_rect(label_rect,Color(.025,.065,.055,.84))
-	Art.centered(c,site.at+Vector2(0,46),site.name,18,Color("#f2e5c4"))
+func _house_marker(c: CanvasItem,site: Dictionary,hero:Vector2) -> void:
+	var near=hero.distance_to(site.at)<235
+	c.draw_circle(site.at,10,Color("#263a32"))
+	c.draw_arc(site.at,9,0,TAU,28,Color("#d2b978"),1.5)
+	c.draw_circle(site.at,3,Color("#e7c77d"))
+	if near:
+		var w=ThemeDB.fallback_font.get_string_size(site.name,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+24
+		var label_rect=Rect2(site.at+Vector2(-w*.5,17),Vector2(w,27))
+		c.draw_rect(label_rect,Color(.025,.065,.055,.74))
+		Art.centered(c,site.at+Vector2(0,36),site.name,17,Color("#f2e5c4"))
 
 func _pickup(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	var p:Vector2=obj.at
@@ -364,47 +387,76 @@ func _beast(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	var p:Vector2=encounter_position(obj)
 	var boss=obj.kind=="Ember Sentinel"
 	var h=140.0 if boss else 67.0
-	c.draw_circle(p,35 if boss else 22,Color(.02,.04,.025,.45))
-	Woodland.actor(c,11,p+Vector2(0,sin(t*3.5+p.x)*1.5),h,Color.WHITE if boss else (Color("#e3a66b") if obj.kind=="Cinderback" else Color("#b5c6a2")))
+	var tint=Color.WHITE if boss else (Color("#e3a66b") if obj.kind=="Cinderback" else Color("#b5c6a2"))
+	Woodland.actor(c,11,p+Vector2(0,sin(t*3.5+p.x)*1.5),h,tint*actor_tint(p))
 	c.draw_circle(p-Vector2(0,h+8),4,Color("#efb079"))
 
-func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2=Rect2(0,0,1280,720)) -> void:
+func _ambient_motes(c:CanvasItem,view:Rect2,t:float) -> void:
+	for x in range(floori(view.position.x/160),ceili(view.end.x/160)):
+		for y in range(floori(view.position.y/180),ceili(view.end.y/180)):
+			var seed_value=x*37+y*79
+			if posmod(seed_value,3)!=0: continue
+			var p=Vector2(x*160+80+sin(t*.35+seed_value)*26,y*180+100+sin(t*.48+seed_value*.27)*23)
+			if p.x>1235 and p.x<1430: continue
+			var opacity=.09+.13*(.5+.5*sin(t*.67+seed_value))
+			c.draw_circle(p,1.4,Color(.90,.86,.62,opacity))
+
+func _bridge(c:CanvasItem) -> void:
+	# Stone deck with a distinct raised edge and shadow across the water.
+	var deck=Rect2(1228,772,214,157)
+	Woodland.shadow(c,ground_shadow,Vector2(1350,925),Vector2(265,138),1.0)
+	c.draw_rect(Rect2(deck.position+Vector2(0,11),deck.size),Color("#343c36"))
+	Woodland.terrain(c,2,Rect2(deck.position.x,deck.position.y,107,157),Color("#b9b5a3"))
+	Woodland.terrain(c,2,Rect2(deck.position.x+107,deck.position.y,107,157),Color("#c4beaa"))
+	for y in [deck.position.y,deck.end.y-14]:
+		c.draw_rect(Rect2(deck.position.x,y+5,deck.size.x,13),Color("#3e433b"))
+		Woodland.terrain(c,2,Rect2(deck.position.x,y,deck.size.x,9),Color("#d2c8ae"))
+		Art.line(c,Vector2(deck.position.x,y+9),Vector2(deck.end.x,y+9),Color("#696653"),2)
+	for x in [deck.position.x+8,deck.end.x-8]:
+		for y in [deck.position.y+5,deck.end.y-4]:
+			Woodland.prop(c,3,Vector2(x,y),27.0,Color("#b7b19a"))
+
+func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2,actors:Dictionary) -> void:
 	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
 	c.draw_set_transform(bounds.position-cam)
-	c.draw_rect(Rect2(Vector2.ZERO,SIZE),Color("#263b2b"))
-	# One mesh per visible static chunk, with no per-cell polygons or texture
-	# allocations during walking. The same terrain atlas and alpha are used.
 	var view=Rect2(cam,bounds.size)
 	ground_batches.draw(c,view)
-	if view.intersects(Rect2(1260,0,145,SIZE.y)):
-		for j in range(maxi(0,floori(cam.y/52)-1),mini(40,ceili((cam.y+bounds.size.y)/52)+1)):
-			var p=Vector2(1277+(j*31)%79,j*52+fposmod(t*8,52))
-			Art.line(c,p,p+Vector2(24,3),Color(.67,.83,.79,.20),2)
+	if visible.intersects(Rect2(1190,750,285,220)):
+		_bridge(c)
 
-	# Same bridge crossing geometry, with darker material and stone parapets.
-	if visible.intersects(Rect2(1215,760,240,190)):
-		Woodland.shadow(c,ground_shadow,Vector2(1335,868),Vector2(238,172),.9)
-		Woodland.terrain(c,2,Rect2(1233,781,200,140),Color("#aaa693"))
-		for y in [781,915]:
-			c.draw_rect(Rect2(1233,y+5,200,7),Color("#3d4035"))
-			Woodland.terrain(c,2,Rect2(1232,y-4,202,9),Color("#c5c1a3"))
-			for x in range(1236,1430,38):
-				Woodland.prop(c,3,Vector2(x,y+10),18.0,Color("#b9b7a0"))
-
-	# Shadows and undergrowth are static mesh layers too; no per-object
-	# shadow allocations or off-screen vegetation passes every frame.
 	shadow_batches.draw(c,view)
+	cast_batches.draw(c,view)
 	detail_batches.draw(c,view)
 	if stage<4 and visible.has_point(Vector2(2740,350)):
 		for i in range(8):
 			c.draw_arc(Vector2(2740,350),132,i*TAU/8.0,i*TAU/8.0+.45,14,Color(.63,.5,.29,.23),2,true)
 	for obj in PICKUPS:
 		if visible.has_point(obj.at) and not looted.has(obj.id): _pickup(c,obj,t)
-	_prepare_depth(visible,stage)
-	_draw_depth(c,hero,t,false)
+	_prepare_depth(visible,stage,hero,actors.companion)
+	# All shadows must land on the ground, not on another actor's sprite.
+	for item in depth_layers:
+		match item.kind:
+			"hero":
+				Woodland.shadow(c,ground_shadow,item.at+Vector2(9,3),Vector2(55,29),.94)
+				Woodland.shadow(c,ground_shadow,item.at,Vector2(32,15),1.0)
+			"companion":
+				Woodland.shadow(c,ground_shadow,item.at+Vector2(3,0),Vector2(31,16),.88)
+			"beast":
+				var boss=item.obj.kind=="Ember Sentinel"
+				Woodland.shadow(c,ground_shadow,item.at+Vector2(10,5),Vector2(123,60) if boss else Vector2(73,34))
+	# One Y-sorted stream, including player, companion, creatures and props.
+	for item in depth_layers:
+		match item.kind:
+			"hero": Woodland.hero(c,item.at,actors.direction,actors.moving,actors.walk_time,actor_tint(item.at))
+			"companion": Woodland.companion(c,item.at,actors.fire,actors.facing,t,actor_tint(item.at))
+			"beast": _beast(c,item.obj,t)
+			_: _furnish(c,item,hero)
+	_ambient_motes(c,view,t)
+	for site in SITES:
+		if visible.has_point(site.at): _house_marker(c,site,hero)
 	c.draw_set_transform(Vector2.ZERO)
 
-func _prepare_depth(visible:Rect2,stage:int) -> void:
+func _prepare_depth(visible:Rect2,stage:int,hero:Vector2,companion:Vector2) -> void:
 	depth_layers.clear()
 	for item in furnishings:
 		if visible.has_point(item.at): depth_layers.append(item)
@@ -412,18 +464,6 @@ func _prepare_depth(visible:Rect2,stage:int) -> void:
 		var p=encounter_position(obj)
 		if visible.has_point(p) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
 			depth_layers.append({"kind":"beast","at":p,"obj":obj})
+	if visible.has_point(hero): depth_layers.append({"kind":"hero","at":hero})
+	if visible.has_point(companion): depth_layers.append({"kind":"companion","at":companion})
 	depth_layers.sort_custom(func(a,b): return a.at.y<b.at.y)
-
-func _draw_depth(c:CanvasItem,hero:Vector2,t:float,fore:bool) -> void:
-	for item in depth_layers:
-		if (item.at.y>=hero.y)!=fore: continue
-		if item.kind=="beast": _beast(c,item.obj,t)
-		else: _furnish(c,item,hero)
-
-func foreground(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,stage:int,bounds:Rect2=Rect2(0,0,1280,720)) -> void:
-	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
-	c.draw_set_transform(bounds.position-cam)
-	_draw_depth(c,hero,t,true)
-	for site in SITES:
-		if visible.has_point(site.at): _house_marker(c,site)
-	c.draw_set_transform(Vector2.ZERO)

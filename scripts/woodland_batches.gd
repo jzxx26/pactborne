@@ -10,8 +10,11 @@ class QuadBatch:
 	var indices = PackedInt32Array()
 
 	func add(dest: Rect2, src: Rect2, texture_size: Vector2, tint: Color, coverage: PackedFloat32Array) -> void:
+		add_quad(PackedVector2Array([dest.position,Vector2(dest.end.x,dest.position.y),dest.end,Vector2(dest.position.x,dest.end.y)]),src,texture_size,tint,coverage)
+
+	func add_quad(points:PackedVector2Array,src:Rect2,texture_size:Vector2,tint:Color,coverage:PackedFloat32Array) -> void:
 		var first = vertices.size()
-		vertices.append_array(PackedVector2Array([dest.position,Vector2(dest.end.x,dest.position.y),dest.end,Vector2(dest.position.x,dest.end.y)]))
+		vertices.append_array(points)
 		uvs.append_array(PackedVector2Array([src.position/texture_size,Vector2(src.end.x,src.position.y)/texture_size,src.end/texture_size,Vector2(src.position.x,src.end.y)/texture_size]))
 		for i in range(4):
 			colors.append(Color(tint.r,tint.g,tint.b,tint.a*coverage[i]))
@@ -45,6 +48,12 @@ func add(dest:Rect2,src:Rect2,tint:Color=Color.WHITE,coverage:PackedFloat32Array
 	if not builders.has(id):
 		builders[id]=QuadBatch.new()
 	builders[id].add(dest,src,texture_size,tint,coverage)
+	quad_count+=1
+
+func add_quad(anchor:Vector2,points:PackedVector2Array,src:Rect2,tint:Color,coverage:PackedFloat32Array) -> void:
+	var id=Vector2i(floori(anchor.x/CHUNK),floori(anchor.y/CHUNK))
+	if not builders.has(id): builders[id]=QuadBatch.new()
+	builders[id].add_quad(points,src,texture_size,tint,coverage)
 	quad_count+=1
 
 func finish() -> void:

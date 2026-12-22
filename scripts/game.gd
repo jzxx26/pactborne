@@ -4,6 +4,7 @@ const BattleArt = preload("res://scripts/battle_art.gd")
 const Items = preload("res://scripts/items.gd")
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
+const Ground = preload("res://scripts/woodland_ground.gd")
 const World = preload("res://scripts/world.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const JOY_RADIUS = 76.0
@@ -25,6 +26,7 @@ var mode: String = "title"
 var dialogue_index: int = 0
 var elapsed: float = 0
 var world = World.new()
+var ground_layer: Ground
 var hero: Vector2 = World.SPAWN
 var companion_pos: Vector2 = World.SPAWN + Vector2(-36,20)
 var active_encounter: String = ""
@@ -165,6 +167,9 @@ func _ready() -> void:
 	# The dev APK targets sustainable 60 Hz on mobile instead of burning
 	# resources trying to redraw the whole HUD at a 120 Hz display rate.
 	if OS.has_feature("mobile"): Engine.max_fps=60
+	ground_layer=Ground.new()
+	add_child(ground_layer)
+	ground_layer.hide()
 	create_name_editor()
 	update_layout()
 	model.load_save()
@@ -560,6 +565,7 @@ func heading(kicker: String, title: String, sub: String) -> void:
 	button(Rect2(1083,18,166,52),"Return","return")
 
 func _draw() -> void:
+	if ground_layer!=null: ground_layer.visible=mode=="hub"
 	hits.clear()
 	match mode:
 		"title": draw_title()
@@ -590,7 +596,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.0",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.1",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -665,15 +671,10 @@ func draw_minimap() -> void:
 	draw_circle(map.position+hero*scale_vec,5,Color("#fff2c5"))
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
 
-func draw_world_player(p:Vector2) -> void:
-	Woodland.hero(self,p,world_direction,world_moving,walk_time)
-
 func draw_hub() -> void:
 	var cam=world.camera(hero,bounds.size)
-	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds)
-	Woodland.companion(self,companion_pos-cam+bounds.position,model.fire,player_face,elapsed)
-	draw_world_player(hero-cam+bounds.position)
-	world.foreground(self,cam,hero,elapsed,model.stage,bounds)
+	ground_layer.place(cam,bounds,World.SIZE)
+	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face})
 	# Compact HUD leaves the scenery unobstructed.
 	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
 	tx(bounds.position+Vector2(36,44),"BRACKENREACH" if hero.x<1260 else "THE WILDS",20,GOLD)

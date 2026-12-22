@@ -11,7 +11,7 @@ const TERRAIN_CELL = 627
 # Measured head/body center in each cropped hero frame. Use the same scale
 # for all poses rather than resizing/recentering around sword/cape extents.
 const HERO_ANCHOR_X = [78.0,89.0,100.0,75.0,71.0,90.0,91.0,104.0,104.0]
-const HERO_SCALE = 76.0/242.0
+const HERO_SCALE = 84.0/242.0
 const WALK_FRAMES_PER_SECOND = 12.0
 const PROP_BOUNDS = [
 	Rect2(66,4,234,352), Rect2(80,86,201,265), Rect2(24,17,312,336), Rect2(60,175,243,173),
@@ -84,16 +84,14 @@ static func hero_rect(frame:int,feet:Vector2,facing:float) -> Rect2:
 	# at the same logical location under left/right direction changes.
 	return Rect2(feet.x+anchor,feet.y-size.y,-size.x,size.y) if facing<0 else Rect2(feet.x-anchor,feet.y-size.y,size.x,size.y)
 
-static func hero(c: CanvasItem, feet: Vector2, direction: Vector2, moving: bool, time: float) -> void:
+static func hero(c: CanvasItem, feet: Vector2, direction: Vector2, moving: bool, time: float, tint: Color = Color.WHITE) -> void:
 	var frame = hero_frame(direction,moving,time)
-	c.draw_circle(feet+Vector2(0,-2),16,Color(.02,.045,.035,.45))
 	var facing=-1.0 if frame>=6 and direction.x<0 else 1.0
-	c.draw_texture_rect_region(ACTORS,hero_rect(frame,feet,facing),region(frame,ACTOR_BOUNDS),Color.WHITE,false,true)
+	c.draw_texture_rect_region(ACTORS,hero_rect(frame,feet,facing),region(frame,ACTOR_BOUNDS),tint,false,true)
 
-static func companion(c: CanvasItem, feet: Vector2, awakened: bool, facing: float, time: float) -> void:
+static func companion(c: CanvasItem, feet: Vector2, awakened: bool, facing: float, time: float, tint: Color = Color.WHITE) -> void:
 	var offset = Vector2(0,sin(time*5.0)*1.5)
-	c.draw_circle(feet-Vector2(0,3),12,Color(.02,.04,.035,.28))
-	actor(c,10 if awakened else 9,feet+offset,28 if awakened else 18,Color.WHITE,facing)
+	actor(c,10 if awakened else 9,feet+offset,28 if awakened else 18,tint,facing)
 
 static func terrain_region(index:int) -> Rect2:
 	return Rect2(Vector2(index%2,floori(float(index)/2))*TERRAIN_CELL,Vector2(TERRAIN_CELL,TERRAIN_CELL))

@@ -265,7 +265,8 @@ func run_tests() -> void:
 	for chunk in world.ground_batches.chunks:
 		mesh_quads+=chunk.mesh.surface_get_array_len(0)/4
 	check(mesh_quads==quads and quads>1000 and total_meshes<25 and nearby_meshes<=12,"All ground quads are cached in a small number of visible atlas meshes")
-	check(world.shadow_batches.quad_count==world.furnishings.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Shadows and undergrowth are cached once")
+	check(world.shadow_batches.quad_count==2*world.furnishings.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Directional and contact shadows plus undergrowth are cached once")
+	check(world.cast_batches.quad_count==world.trees.size()+World.SITES.size()+1 and world.cast_batches.chunks.size()<=20,"Projected canopy silhouettes share a small batched mesh set")
 	print("World render geometry: ",quads," ground quads in ",total_meshes," chunks; ",nearby_meshes," visible for wide river crossing")
 	check(world.path_cells.has(Vector2(640,768)) and not world.path_cells.has(Vector2(16,16)),"Paving follows existing routes instead of filling the map")
 	var feathered=false
@@ -276,6 +277,35 @@ func run_tests() -> void:
 	check(world._river_alpha(Vector2(1332,400)).y>.99 and world._river_alpha(Vector2(1190,400)).y<.01,"River art stays within its existing banks")
 	check(world.undergrowth.size()>30 and world.furnishings.size()>world.trees.size(),"Decorative vegetation and depth-sorted props are present")
 	check(world.move(Vector2(1245,400),Vector2(18,0)).x<1260,"River blocks off-bridge movement")
+	# River shading, geometry and walkability must stay in the same corridor.
+	var banks_aligned=true
+	for y in range(0,2000,32):
+		banks_aligned=banks_aligned and world._river_alpha(Vector2(1239,y)).y<.01 and world._river_alpha(Vector2(1426,y)).y<.01
+		banks_aligned=banks_aligned and world._river_alpha(Vector2(1332,y)).y>.99
+	check(banks_aligned,"Irregular shores stay inside the existing blocked river corridor")
+	var depth_view=Rect2(0,0,3200,2000)
+	var test_hero=Vector2(1500,700)
+	var test_pet=Vector2(1520,750)
+	world._prepare_depth(depth_view,1,test_hero,test_pet)
+	var sorted_y=true
+	var hero_index=-1
+	var pet_index=-1
+	for i in range(world.depth_layers.size()):
+		if i>0 and world.depth_layers[i-1].at.y>world.depth_layers[i].at.y: sorted_y=false
+		if world.depth_layers[i].kind=="hero": hero_index=i
+		if world.depth_layers[i].kind=="companion": pet_index=i
+	check(sorted_y and hero_index>=0 and pet_index>hero_index,"All tall scenery, beasts and both companions share feet-based depth order")
+	world._prepare_depth(depth_view,1,test_hero,Vector2(1520,680))
+	hero_index=-1
+	pet_index=-1
+	for i in range(world.depth_layers.size()):
+		if world.depth_layers[i].kind=="hero": hero_index=i
+		if world.depth_layers[i].kind=="companion": pet_index=i
+	check(pet_index>=0 and hero_index>pet_index,"Companion travelling behind the player correctly draws first")
+	var light_pos=world.trees[0]
+	var h=world._tree_height(0)
+	var under_canopy:Vector2=light_pos+Vector2(h*.30,h*.10)
+	check(world.actor_tint(under_canopy).r<world.ambient_tint(under_canopy).r,"Actor shading responds to nearby canopy shadows")
 	var start=Vector2(650,780)
 	var walk60=start
 	for i in range(6): walk60=world.advance_walk(walk60,Vector2.RIGHT,1.0/60.0)
@@ -344,6 +374,10 @@ func run_tests() -> void:
 		g.queue_redraw()
 		await process_frame
 		await process_frame
+		if state=="hub":
+			check(g.ground_layer.visible and g.ground_layer.show_behind_parent and g.ground_layer.position==g.bounds.position-g.world.camera(g.hero,g.bounds.size),"Ground shader layer follows camera world space behind the HUD")
+		else:
+			check(not g.ground_layer.visible,"Ground layer hidden outside exploration: "+state)
 		print("Rendered state: ",state)
 	# Exercise draw paths for active animation poses as well as idle.
 	g.mode="fight"
