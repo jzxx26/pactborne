@@ -15,7 +15,7 @@ const SITES = [
 const ENCOUNTERS = [
 	{"id":"thorn_1","at":Vector2(1780,810),"name":"Thornback","kind":"Thornback"},
 	{"id":"thorn_2","at":Vector2(2180,1350),"name":"Thornback","kind":"Thornback"},
-	{"id":"thorn_3","at":Vector2(2720,1020),"name":"Thornback","kind":"Thornback"},
+	{"id":"thorn_3","at":Vector2(2720,1020),"name":"Cinderback","kind":"Cinderback","desc":"Drops a Fire core."},
 	{"id":"thorn_4","at":Vector2(1870,1550),"name":"Thornback","kind":"Thornback"},
 	{"id":"sentinel","at":Vector2(2740,350),"name":"Ember Sentinel","kind":"Ember Sentinel"}
 ]
@@ -23,7 +23,7 @@ const PICKUPS = [
 	{"id":"t1","at":Vector2(1515,685),"kind":"twig","name":"Weathered twig"},
 	{"id":"h1","at":Vector2(1665,1130),"kind":"herb","name":"Wildleaf herb"},
 	{"id":"t2","at":Vector2(1990,920),"kind":"twig","name":"Weathered twig"},
-	{"id":"c1","at":Vector2(2300,565),"kind":"core","name":"Abandoned beast core"},
+	{"id":"c1","at":Vector2(2300,565),"kind":"core","name":"Abandoned Fire core"},
 	{"id":"t3","at":Vector2(2400,1530),"kind":"twig","name":"Weathered twig"},
 	{"id":"h2","at":Vector2(1980,1660),"kind":"herb","name":"Wildleaf herb"},
 	{"id":"t4","at":Vector2(2890,1450),"kind":"twig","name":"Weathered twig"},
@@ -365,7 +365,7 @@ func _beast(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	var boss=obj.kind=="Ember Sentinel"
 	var h=140.0 if boss else 67.0
 	c.draw_circle(p,35 if boss else 22,Color(.02,.04,.025,.45))
-	Woodland.actor(c,11,p+Vector2(0,sin(t*3.5+p.x)*1.5),h,Color.WHITE if boss else Color("#b5c6a2"))
+	Woodland.actor(c,11,p+Vector2(0,sin(t*3.5+p.x)*1.5),h,Color.WHITE if boss else (Color("#e3a66b") if obj.kind=="Cinderback" else Color("#b5c6a2")))
 	c.draw_circle(p-Vector2(0,h+8),4,Color("#efb079"))
 
 func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2=Rect2(0,0,1280,720)) -> void:

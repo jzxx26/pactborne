@@ -178,6 +178,9 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	var scale_size:float = 1.30 if boss else .89
 	var color = Color("#584448") if boss else Color("#3a5750")
 	var armor = Color("#9b6c54") if boss else Color("#7d9c73")
+	if d.kind=="Cinderback":
+		color=Color("#684839")
+		armor=Color("#c48852")
 	var step:float=sin(d.enemy_stride) if d.enemy_moving else 0.0
 	var lift:float=cos(d.enemy_stride) if d.enemy_moving else 0.0
 	if training:

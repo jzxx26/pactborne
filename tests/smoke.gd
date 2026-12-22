@@ -43,6 +43,8 @@ func run_tests() -> void:
 	var old_save=Progress.new()
 	check(old_save.restore_snapshot({"version":1,"stage":4,"coins":223,"cores":15,"affinity_mastery":{"ember":80}}) and old_save.player_name=="" and old_save.beast_name=="" and old_save.mastery==80 and old_save.coins==223,"Old save preserves progress and requests missing names")
 	check(not old_save.ember_complete(),"Boss completion does not imply mastery completion")
+	check(old_save.count_item("core_legacy")==15 and old_save.count_item("core_ember")==0 and old_save.fire_cap==80,"Migration preserves untyped stock and earned mastery cap")
+	check(old_save.calibrate_legacy() and old_save.cores==15 and old_save.count_item("core_ember")==15 and not old_save.calibrate_legacy(),"Legacy calibration is one-for-one and cannot repeat")
 	old_save.mastery=100
 	check(old_save.ember_complete(),"Fire complete at mastery 100")
 	check(not old_save.set_name("player","  ") and not old_save.set_name("beast","a".repeat(21)),"Empty and oversized names rejected")
@@ -110,14 +112,18 @@ func run_tests() -> void:
 	print("Thornback: hp=",hunt.hp," enemy=",hunt.enemy_hp)
 	check(hunt.result==1,"A skilled unawakened fighter can beat a Thornback alone")
 	p.reward("Thornback",true,int(hunt.hp),0)
+	check(p.count_item("core_earth")==1 and p.count_item("core_ember")==0,"Thornback drops Earth, not Fire")
 	check(not p.can_awaken(),"Research and core requirements gate awakening")
 	p.collect("free_core","core")
 	check(p.cores==2 and p.collect("free_core","core")=="" and p.cores==2,"Free core pickup is awarded once")
 	p.collect("twig_a","twig")
 	p.collect("herb_a","herb")
-	check(p.inventory.twig==1 and p.inventory.herb==1,"Forage diverse items without combat")
-	p.studied=true
-	check(p.awaken() and p.fire and p.cores==0 and p.mastery==1,"Core assimilation initializes Fire at mastery 1")
+	check(p.inventory.twig==2 and p.inventory.herb==1,"Forage diverse items without combat")
+	check(p.study() and not p.can_awaken(),"Fire analysis does not substitute Earth for Fire")
+	var cinder=skilled_fight(p,"Cinderback")
+	check(cinder.result==1,"Cinderback can be hunted before awakening")
+	p.reward("Cinderback",true,int(cinder.hp),0)
+	check(p.awaken() and p.fire and p.cores==1 and p.count_item("core_earth")==1 and p.mastery==1,"Core assimilation initializes Fire at mastery 1")
 	check(not p.awaken(),"Duplicate awakening denied")
 	var fire_duel=Duel.new(p,"Thornback")
 	fire_duel.player_x=500
@@ -142,13 +148,77 @@ func run_tests() -> void:
 	check(p.mastery==10,"Successful casting advances affinity mastery")
 	p.reward("Thornback",false,0,0)
 	check(p.injury==1 and p.max_hp()==90,"Defeat applies injury")
-	p.heal()
+	check(p.treat("standard"),"Paid treatment succeeds")
 	check(p.hp==100 and p.injury==0,"Infirmary heals injuries")
 	var boss=skilled_fight(p,"Ember Sentinel")
 	print("Boss: hp=",boss.hp," enemy=",boss.enemy_hp)
 	check(boss.result==1,"Prepared player can defeat first boss by timing attacks")
 	p.reward("Ember Sentinel",true,50,2)
 	check(p.stage==4,"Campaign milestone recorded")
+	# Separate economy fixtures so the battle regression remains comparable.
+	var economy=Progress.new()
+	economy.add_item("core_earth",5)
+	check(not economy.study() and not economy.breakthrough() and not economy.spend_item("core_earth",6),"Wrong item, locked affinity and overspend rejected")
+	economy.fire=true
+	economy.practice(100,3)
+	check(economy.mastery==20 and economy.fire_cap==20,"Practice stops at first mastery cap")
+	check(not economy.breakthrough() and economy.cores==5,"Earth cannot buy Fire breakthrough")
+	economy.add_item("core_ember",3)
+	check(economy.breakthrough() and economy.fire_cap==40 and economy.mastery==20 and economy.count_item("core_ember")==2,"Breakthrough consumes matching core and raises cap, not mastery")
+	check(not economy.breakthrough(),"Cannot skip required practice")
+	economy.practice(100,2)
+	check(economy.breakthrough() and economy.fire_cap==60 and economy.count_item("core_ember")==0,"Second breakthrough costs two Fire cores")
+	economy.hp=42
+	var recovery=Duel.new(economy,"Thornback")
+	check(recovery.use_core("core_earth") and recovery.hp==67 and economy.hp==67 and economy.count_item("core_earth")==4,"Emergency recovery consumes Earth and updates persistent HP")
+	check(not recovery.use_core("core_earth") and economy.count_item("core_earth")==4,"Cooldown rejects duplicate healing")
+	recovery.step(8.1)
+	economy.add_item("core_legacy")
+	recovery.hp=92
+	check(recovery.use_core("core_legacy") and recovery.hp==100 and economy.cores==4,"Legacy core works and healing clamps to maximum")
+	recovery.step(8.1)
+	recovery.hp=30
+	check(not recovery.use_core("core_earth"),"Two heals per fight limit")
+	var training_recovery=Duel.new(economy,"Training")
+	training_recovery.hp=30
+	check(not training_recovery.use_core("core_earth"),"Safe sparring cannot waste cores")
+	var finished=Duel.new(economy,"Thornback")
+	finished.hp=0
+	check(not finished.use_core("core_earth"),"No healing after defeat")
+	finished.hp=100
+	check(not finished.use_core("core_earth"),"No healing at full HP")
+	economy.coins=100
+	check(not economy.upgrade_gear("blade"),"Gear upgrade requires materials")
+	economy.add_item("twig",5)
+	check(economy.upgrade_gear("blade") and economy.blade==2 and economy.coins==75 and economy.count_item("twig")==3,"Blade consumes exact material and coin cost")
+	check(economy.upgrade_gear("armour") and economy.armour==2 and economy.coins==55 and economy.count_item("twig")==1,"Armour consumes exact material and coin cost")
+	var armored=Duel.new(economy,"Thornback")
+	armored.hp=100
+	armored.player_x=500
+	armored.enemy_x=625
+	armored.warning=.01
+	armored.step(.02)
+	check(is_equal_approx(armored.hp,100.0-22.0*.88),"Armour genuinely reduces incoming damage")
+	economy.hp=50
+	economy.injury=1
+	economy.add_item("herb")
+	check(economy.treat("herb") and economy.hp==100 and economy.injury==0 and economy.count_item("herb")==0 and economy.coins==47,"Herb and coins pay for accelerated treatment")
+	check(not economy.treat("standard"),"No treatment charged when fully healthy")
+	economy.hp=10
+	economy.coins=0
+	check(not economy.treat("herb") and not economy.treat("standard") and economy.treat("charity") and economy.hp==100,"Broke players can recover without negative coins")
+	check(Progress.TREATMENT_SECONDS.herb<Progress.TREATMENT_SECONDS.standard,"Herbs shorten treatment time")
+	var save_path="user://pactborne_smoke_economy.json"
+	var loaded=Progress.new()
+	check(economy.save(save_path) and loaded.load_save(save_path) and loaded.cores==4 and loaded.fire_cap==60 and loaded.armour==2 and loaded.blade==2,"Atomic save preserves spent cores, mastery cap and gear")
+	check(loaded.save(save_path) and loaded.load_save(save_path),"Atomic overwrite and reload succeed")
+	var old_file=FileAccess.open(save_path,FileAccess.WRITE)
+	old_file.store_string(JSON.stringify({"version":1,"stage":4,"player_name":"Jason","beast_name":"Vesper","hp":56,"injury":2,"coins":223,"cores":15,"affinity_mastery":{"ember":80},"blade":3,"inventory":{"twig":6,"herb":4},"looted":{"c1":true},"location":{"x":1500,"y":850}}))
+	old_file.close()
+	var migrated=Progress.new()
+	check(migrated.load_save(save_path) and migrated.stage==4 and migrated.hp==56 and migrated.injury==2 and migrated.mastery==80 and migrated.cores==15 and migrated.count_item("core_legacy")==15 and migrated.count_item("herb")==4 and migrated.blade==3 and migrated.looted.has("c1") and migrated.location.x==1500,"Actual v1 JSON migration preserves campaign, names, wounds, loot, gear and location")
+	check(migrated.save(save_path) and migrated.load_save(save_path) and migrated.cores==15,"Migrated save cannot re-award legacy cores")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 	var world=World.new()
 	var valid_atlases=true
 	for i in range(12):
@@ -253,8 +323,16 @@ func run_tests() -> void:
 	g.name_edit.text="Vesper"
 	g.confirm_name()
 	check(g.mode=="intro" and g.dialogue_index==3 and g.model.beast_name=="Vesper","Beast name leads to pact scene")
+	g.model=economy
+	g.mode="heal"
+	economy.hp=50
+	economy.coins=20
+	g.dispatch("standard")
+	check(g.treatment_kind=="standard" and economy.coins==20 and economy.hp==50,"Treatment charges only after completion")
+	g.dispatch("return")
+	check(g.treatment_kind.is_empty() and economy.coins==20 and economy.hp==50,"Cancelled treatment consumes nothing")
 	g.model=p
-	for state in ["title","intro","hub","arena","mentor","lab","heal","terminal","awakening","fight","result"]:
+	for state in ["title","intro","hub","arena","mentor","lab","heal","terminal","inventory","forge","awakening","fight","result"]:
 		g.mode=state
 		if state in ["fight","result"]:
 			g.duel=Duel.new(p,"Ember Sentinel")

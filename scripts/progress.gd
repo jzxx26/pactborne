@@ -1,13 +1,18 @@
 extends RefCounted
 ## Saveable campaign domain. No scene / UI dependencies.
 const Affinities = preload("res://scripts/affinities.gd")
+const Items = preload("res://scripts/items.gd")
 const SAVE_PATH = "user://pactborne_save_v1.json"
 var stage: int = 0
 var player_name: String = ""
 var beast_name: String = ""
 var hp: int = 100
 var injury: int = 0
-var cores: int = 0
+var cores: int:
+	get:
+		var total = 0
+		for id in Items.CORE_IDS: total += count_item(id)
+		return total
 var coins: int = 20
 var affinity_mastery: Dictionary = {}
 var mastery: int:
@@ -22,6 +27,8 @@ var fire: bool:
 var counter: bool = false
 var studied: bool = false
 var blade: int = 1
+var armour: int = 1
+var fire_cap: int = 20
 var looted: Dictionary = {}
 var inventory: Dictionary = {}
 var location: Dictionary = {}
@@ -52,31 +59,73 @@ func ember_complete() -> bool:
 func max_hp() -> int:
 	return max(50, 100 - injury * 10)
 
-func save() -> void:
-	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(snapshot()))
+func count_item(id: String) -> int:
+	return int(inventory.get(id,0))
+
+func add_item(id: String, amount: int = 1) -> bool:
+	if not Items.DEFINITIONS.has(id) or amount <= 0: return false
+	inventory[id] = count_item(id) + amount
+	return true
+
+func spend_item(id: String, amount: int = 1) -> bool:
+	if not Items.DEFINITIONS.has(id) or amount <= 0 or count_item(id)<amount: return false
+	inventory[id] = count_item(id)-amount
+	return true
+
+func save(path: String = SAVE_PATH) -> bool:
+	var temporary = path+".tmp"
+	var f = FileAccess.open(temporary, FileAccess.WRITE)
+	if not f: return false
+	f.store_string(JSON.stringify(snapshot()))
+	f.flush()
+	var ok = f.get_error()==OK
+	f.close()
+	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 1, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "cores": cores, "coins": coins, "affinity_mastery": affinity_mastery, "bond": bond, "training": training, "victories": victories,  "counter": counter, "studied": studied, "blade": blade, "looted": looted, "inventory": inventory, "location": location}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true)}
 
-func load_save() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return false
-	return restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH)))
+func load_save(path: String = SAVE_PATH) -> bool:
+	if not FileAccess.file_exists(path): return false
+	return restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string(path)))
 
 func restore_snapshot(data) -> bool:
-	if not data is Dictionary or data.get("version", 0) != 1:
-		return false
-	for key in snapshot():
-		if key != "version" and data.has(key):
-			if key in ["player_name","beast_name"]:
-				var val=str(data[key])
-				set(key,val.strip_edges() if valid_name(val) else "")
-			else:
-				set(key, data[key] if typeof(get(key)) in [TYPE_BOOL, TYPE_DICTIONARY] else int(data[key]))
-	hp = clampi(hp, 1, max_hp())
+	if not data is Dictionary: return false
+	var version=data.get("version",0)
+	if not (version is int or version is float) or version!=1 and version!=2: return false
+	for key in ["stage","hp","injury","coins","bond","training","victories","blade","armour"]:
+		if data.get(key) is float or data.get(key) is int: set(key,maxi(0,int(data[key])))
+	for key in ["counter","studied"]:
+		set(key,data.get(key,false)==true)
+	for key in ["player_name","beast_name"]:
+		var val=str(data.get(key,""))
+		set(key,val.strip_edges() if valid_name(val) else "")
+	for key in ["affinity_mastery","looted","location"]:
+		var val=data.get(key,{})
+		set(key,val.duplicate(true) if val is Dictionary else {})
+	# Legacy counts are never silently turned into scarce elemental cores.
+	inventory={}
+	var saved_items=data.get("inventory",{})
+	if saved_items is Dictionary:
+		for id in saved_items:
+			if saved_items[id] is float or saved_items[id] is int:
+				inventory[id]=maxi(0,int(saved_items[id]))
+	if version==1:
+		add_item("core_legacy",maxi(0,int(data.get("cores",0))))
+		if not data.has("affinity_mastery") and data.get("fire",false)==true:
+			mastery=maxi(1,int(data.get("mastery",1)))
+	mastery=mastery
+	var minimum_cap=maxi(20,ceili(mastery/20.0)*20)
+	fire_cap=clampi(maxi(minimum_cap,int(data.get("fire_cap",20))),20,100)
+	fire_cap=mini(100,ceili(fire_cap/20.0)*20)
+	blade=clampi(blade,1,3)
+	armour=clampi(armour,1,3)
+	injury=clampi(injury,0,5)
+	hp=clampi(hp,1,max_hp())
 	return true
+
+func practice(casts: int, points: int) -> void:
+	if fire and casts>0: mastery=maxi(mastery,mini(fire_cap,mastery+casts*points))
 
 func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	var starting_mastery=mastery
@@ -85,7 +134,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 			training += 1
 			bond += 5
 			coins += 8
-			mastery += casts * 2
+			practice(casts,2)
 		return "Training complete. Bond +5, coins +8, Fire mastery +%d." % (mastery-starting_mastery) if won else "Training ended. No injuries or lost resources."
 	hp = clampi(remaining_hp, 1, max_hp())
 	if not won:
@@ -94,53 +143,106 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 		return "Retreated with injuries. Visit the infirmary."
 	victories += 1
 	var gain = 3 if kind == "Ember Sentinel" else 1
-	cores += gain
+	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback"] else "core_earth"
+	add_item(core_id,gain)
+	add_item("twig")
+	var herbs = victories%3==0
+	if herbs: add_item("herb")
 	coins += 18 if kind == "Ember Sentinel" else 12
 	bond += 8
-	mastery += casts * 3
-	if kind == "Ember Sentinel":
-		stage = 4
-	elif stage < 3:
-		stage = 3
-	return "+%d cores · +%d coins · +8 bond · +%d fire mastery" % [gain, 18 if kind == "Ember Sentinel" else 12, mastery-starting_mastery]
+	practice(casts,3)
+	if kind == "Ember Sentinel": stage = 4
+	elif stage < 3: stage = 3
+	return "+%d %s · +%d coins · +8 bond · +%d Fire mastery · +1 twig%s" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12,mastery-starting_mastery," · +1 herb" if herbs else ""]
 
-func heal() -> void:
-	injury = 0
-	hp = 100
+func can_study() -> bool:
+	return count_item("core_ember")>=1 and not studied
 
-func can_awaken() -> bool:
-	return stage >= 3 and cores >= int(Affinities.DEFINITIONS["ember"]["core_cost"]) and bond >= int(Affinities.DEFINITIONS["ember"]["minimum_bond"]) and studied and not fire
-
-func awaken() -> bool:
-	if not can_awaken():
-		return false
-	cores -= int(Affinities.DEFINITIONS["ember"]["core_cost"])
-	fire = true
-	mastery = 1
+func study() -> bool:
+	if not can_study(): return false
+	studied=true
 	return true
 
-func upgrade() -> bool:
-	if blade >= 3 or coins < 25:
-		return false
-	coins -= 25
-	blade += 1
+func calibrate_legacy() -> bool:
+	var n=count_item("core_legacy")
+	if n<=0: return false
+	spend_item("core_legacy",n)
+	add_item("core_ember",n)
+	return true
+
+func can_awaken() -> bool:
+	return stage>=3 and count_item("core_ember")>=int(Affinities.DEFINITIONS["ember"]["core_cost"]) and bond>=int(Affinities.DEFINITIONS["ember"]["minimum_bond"]) and studied and not fire
+
+func awaken() -> bool:
+	if not can_awaken(): return false
+	spend_item("core_ember",int(Affinities.DEFINITIONS["ember"]["core_cost"]))
+	fire=true
+	mastery=1
+	return true
+
+func breakthrough_cost() -> int:
+	return fire_cap/20
+
+func can_breakthrough() -> bool:
+	return fire and fire_cap<100 and mastery>=fire_cap and count_item("core_ember")>=breakthrough_cost()
+
+func breakthrough() -> bool:
+	if not can_breakthrough(): return false
+	spend_item("core_ember",breakthrough_cost())
+	fire_cap+=20
+	return true
+
+func gear_cost(slot: String) -> Dictionary:
+	if slot not in ["blade","armour"]: return {}
+	var tier: int = get(slot)
+	if tier>=3: return {}
+	return {"twig":tier+1,"coins":(25 if slot=="blade" else 20)+15*(tier-1)}
+
+func can_upgrade_gear(slot: String) -> bool:
+	var cost=gear_cost(slot)
+	return not cost.is_empty() and coins>=cost.coins and count_item("twig")>=cost.twig
+
+func upgrade_gear(slot: String) -> bool:
+	if not can_upgrade_gear(slot): return false
+	var cost=gear_cost(slot)
+	spend_item("twig",cost.twig)
+	coins-=cost.coins
+	set(slot,int(get(slot))+1)
+	return true
+
+const TREATMENT_PRICE=8
+const TREATMENT_SECONDS={"standard":6.0,"herb":1.5,"charity":10.0}
+
+func can_treat(kind: String) -> bool:
+	if hp>=100 and injury==0: return false
+	match kind:
+		"standard": return coins>=TREATMENT_PRICE
+		"herb": return coins>=TREATMENT_PRICE and count_item("herb")>0
+		"charity": return coins<TREATMENT_PRICE
+	return false
+
+func treat(kind: String) -> bool:
+	if not can_treat(kind): return false
+	if kind!="charity": coins-=TREATMENT_PRICE
+	if kind=="herb": spend_item("herb")
+	injury=0
+	hp=100
 	return true
 
 func collect(id: String, kind: String) -> String:
-	if looted.has(id):
-		return ""
-	looted[id] = true
+	if looted.has(id) or kind not in ["core","coins","twig","herb"]: return ""
+	looted[id]=true
 	match kind:
 		"core":
-			cores += 1
-			return "Found a beast core!"
+			add_item("core_ember")
+			return "Found a Fire core!"
 		"coins":
-			coins += 15
+			coins+=15
 			return "Found 15 coins."
 		"twig":
-			inventory["twig"] = int(inventory.get("twig",0)) + 1
+			add_item("twig")
 			return "Collected a weathered twig."
 		"herb":
-			inventory["herb"] = int(inventory.get("herb",0)) + 1
+			add_item("herb")
 			return "Collected a Wildleaf herb."
 	return ""

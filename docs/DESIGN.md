@@ -49,7 +49,7 @@ Established settlement of the Lantern Compact, a society where beast cores power
 | Training arena | Safe human/beast combat drills, evaluation and mastery exercises | Basic implementation |
 | Mentor / sensei | Teaches techniques, timing, combos, counters; practical lessons | Basic implementation |
 | Research lab | Analyze cores, discover affinity requirements, unlock recipes | Basic Fire research |
-| Infirmary | Treat injuries and recover health using coins and optionally herbs | Basic free heal; economy planned |
+| Infirmary | Treat injuries and recover health using coins and optionally herbs | Paid treatment and herb acceleration implemented |
 | Personal terminal / phone | Quest journal, new reports, notifications, inventory, bestiary; fast updates on the move | Basic terminal; phone/investigation planned |
 | Forge / workshop | Sword and armour crafting/upgrade, dismantle/sell materials | Planned |
 | Home / sanctuary | Rest, companion bonding, storage, long-term research | Planned |
@@ -89,7 +89,7 @@ Initiate an encounter in the overworld → enter a dedicated side-view arena →
 ### Progression and difficulty
 Fire mastery starts low: short-range ember attack, modest damage, cost and cooldown. Each skill needs a use case. Practice successful casts to learn timing; spend matching cores for permanent mastery upgrades/breakthroughs; unlock additional techniques through mentors or trials. The exact division between practice XP and mastery tiers is **open**. It must not be possible to bypass a required core upgrade by repeatedly casting at training dummies, nor bypass all training by buying cores.
 
-Prototype Fire gate is 2 generic cores + bond ≥10 + study + a field progression requirement; mastery 10 gates the boss. Fire mastery caps at 100, independently of boss completion. The terminal distinguishes these milestones; no further elements are playable in v0.2.2. These are v0.2 implementation values, **not approved final balance**.
+Prototype v0.3.0 Fire gate is 2 Fire cores + bond ≥10 + non-consuming Fire-core study + a field victory; mastery 10 gates the boss. Practice raises mastery up to current cap, beginning at 20. Breakthroughs cost 1/2/3/4 Fire cores to raise the cap by 20, up to 100. Boss completion remains independent of mastery. No further affinities are playable. These values are **provisional playtest balance**, not approved final balance.
 
 ## 6. Affinity system (extensible)
 

@@ -30,6 +30,14 @@ var fire: bool
 var mastery: int
 var counter: bool
 var blade: int
+var armour: int
+var progress
+var core_uses: int = 0
+var core_cd: float = 0.0
+const CORE_HEAL: int = 25
+const CORE_LIMIT: int = 2
+const CORE_COOLDOWN: float = 8.0
+const Items = preload("res://scripts/items.gd")
 var attack_count: int = 0
 var notice: String = "Close in. Watch for the enemy's wind-up."
 var notice_time: float = 3.5
@@ -74,6 +82,7 @@ func advance_result_visuals(delta: float) -> void:
 	enemy_moving = false
 
 func _init(p, opponent: String) -> void:
+	progress=p
 	kind = opponent
 	beast_name=p.display_beast()
 	max_hp = p.max_hp() if kind != "Training" else 100.0
@@ -84,6 +93,22 @@ func _init(p, opponent: String) -> void:
 	mastery = p.mastery
 	counter = p.counter
 	blade = p.blade
+	armour = p.armour
+
+func can_use_core(id: String) -> bool:
+	return kind!="Training" and result==0 and enemy_hp>0 and hp>0 and hp<max_hp and core_cd<=0 and core_uses<CORE_LIMIT and Items.is_core(id) and progress.count_item(id)>0
+
+func use_core(id: String) -> bool:
+	if not can_use_core(id): return false
+	if not progress.spend_item(id): return false
+	var gain=minf(CORE_HEAL,max_hp-hp)
+	hp+=gain
+	core_uses+=1
+	core_cd=CORE_COOLDOWN
+	progress.hp=clampi(int(hp),1,progress.max_hp())
+	notice="Core recovery +%d HP" % int(gain)
+	notice_time=2.0
+	return true
 
 func direction() -> float:
 	return 1.0 if enemy_x >= player_x else -1.0
@@ -159,7 +184,7 @@ func command() -> void:
 	cast_hit=absf(player_x-enemy_x)<=480
 	cast_target=enemy_x if cast_hit else clampf(player_x+cast_face*480.0,85.0,1195.0)
 	if cast_hit:
-		var damage = 23+mini(mastery,50)*.75
+		var damage = 23+mini(mastery,50)*.75+maxi(0,mastery-50)*.35
 		enemy_hp-=damage
 		_effect("fire",enemy_x,damage,cast_face)
 		enemy_flash=.24
@@ -173,7 +198,7 @@ func _land_strike() -> void:
 	if absf(player_x-enemy_x)<=153:
 		var damage=13.0+blade*3
 		if recovering>0: damage*=1.65
-		elif kind=="Thornback": damage*=.62
+		elif kind in ["Thornback","Cinderback"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
@@ -194,7 +219,7 @@ func step(delta: float) -> void:
 		stamina=maxf(0,stamina-delta*7)
 	else:
 		guard_time=0
-	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering"]:
+	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd"]:
 		set(prop,maxf(0,get(prop)-delta))
 	if attack_windup>0:
 		attack_windup-=delta
@@ -240,6 +265,7 @@ func step(delta: float) -> void:
 						notice="Blocked · time your guard later."
 				else:
 					notice="Hit! Read the wind-up."
+				damage*=1.0-.12*(armour-1)
 				hp-=damage
 				if damage>0: _effect("hurt",player_x,damage,-direction())
 				hit_flash=.25 if damage>0 else 0

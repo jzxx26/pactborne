@@ -2,7 +2,7 @@
 
 This is a suggested implementation order, not a schedule or promise. Check actual code/PRs before starting. [DESIGN.md](DESIGN.md) has the intended gameplay, [STORY.md](STORY.md) has narrative canon. All costs/timings in this backlog are to be tuned by playtest, not locked numbers.
 
-## Baseline: v0.2.6 playtest
+## Baseline: v0.3.0 resource economy playtest
 - [x] Original Godot prototype, local offline saves and CI exports for Android/Linux/Windows.
 - [x] Continuous top-down region, drag joystick, collisions, bridge, visible encounters, forage, minimap.
 - [x] Landscape viewport expansion and immersive Android setting; desktop F11.
@@ -23,20 +23,20 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [ ] Playtest the new atlas rendering on Android and PC, tune sprite scale, foliage readability, terrain seams and performance. Next: dedicated side-view combat sprite sets and effects, followed by original UI and story art. Keep content expansion separate until presentation is satisfying.
 
 ## Milestone A — make existing loot and battles meaningful
-These are the highest priority systems. Keep the existing vertical slice playable while changing them.
+A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.
 
-### A1 — Typed core inventory and safe migration (domain first)
+### A1 — Typed core inventory and safe migration — implemented in v0.3.0
 - Add elemental core types and item metadata, authoritative count/add/spend APIs, and clear inventory UI. Distinguish generic legacy core from typed ones. Preserve total count on migration and use a documented policy for legacy cores.
 - Assign appropriate drops and world pickups, especially obtainable Fire cores for first arc. Update research/awakening to check the right resources.
 - Tests: incompatible core cannot upgrade Fire; insufficient funds or locked element cannot consume; valid spend removes exactly the intended count; count survives reload; duplicate pickup remains impossible; old v1 save still works.
 
-### A2 — Core use, mastery, battle recovery (depends on A1)
+### A2 — Core use, mastery, battle recovery — initial implementation in v0.3.0
 - Permanent Fire upgrades require Fire cores and appropriate training; successful practice builds proficiency, but doesn't bypass the cost of upgrade breakthroughs.
 - Combat recovery consumes any core from selected stock with a clear UI and limit. Prevent wasted activation at full HP, cooldown abuse, healing after defeat, cancelling/restarting to duplicate cores. Design transaction boundaries for persistent spending.
 - Model and expose pact strain/cooldown; tune so decisions matter without padding playtime. Future multi-boss runs carry forward HP/inventory/strain; don't implement an enormous dungeon just to validate the interface.
 - Tests: no pre-awakening attack (unchanged); locked/incorrect upgrade rejected; mastery starts low; exact matching core charged; any valid core heals by intended amount, clamped to max HP; no core lost on rejected action; repeated activation limited; persisted stock correct on return/reload.
 
-### A3 — Forage, forge and infirmary (can follow A1 or be separately scoped)
+### A3 — Forage, forge and infirmary — implemented in v0.3.0
 - Establish item recipes: twigs + coins for weapon and armour, then rarer materials for later tiers. Show costs/benefits before confirming. Add armour model and stat effect (no purely cosmetic fake upgrade).
 - Paid treatment with and without herbs. Herbs accelerate healing; no-herb option is slower but valid. Distinguish injuries from raw HP. Provide a recovery fallback for players without coins.
 - Test material/coin affordability, cap, stats, no negative balances, faster herb-assisted recovery, herb not consumed without a successful treatment, unable-to-pay recovery path, save/reload.

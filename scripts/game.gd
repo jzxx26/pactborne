@@ -1,6 +1,7 @@
 extends Node2D
 const Art = preload("res://scripts/art.gd")
 const BattleArt = preload("res://scripts/battle_art.gd")
+const Items = preload("res://scripts/items.gd")
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
@@ -50,6 +51,9 @@ var name_error: String = ""
 var name_layout: Dictionary = {}
 var layout_size: Vector2 = Vector2.ZERO
 var show_fps: bool = OS.is_debug_build()
+var selected_core: String = "core_earth"
+var treatment_kind: String = ""
+var treatment_remaining: float = 0.0
 
 # Keep all essential naming controls in a top-anchored band. In landscape
 # Android IMEs may cover the bottom of the game without resizing its viewport.
@@ -188,6 +192,13 @@ func _process(delta: float) -> void:
 		duel.step(minf(delta,.065))
 		if duel.result != 0:
 			finish_duel(duel.result == 1)
+	elif mode=="heal" and not treatment_kind.is_empty():
+		treatment_remaining=maxf(0,treatment_remaining-delta)
+		if treatment_remaining<=0:
+			if model.treat(treatment_kind):
+				save_game()
+				notify("Health restored. All injuries treated.")
+			treatment_kind=""
 	elif mode=="result" and duel!=null:
 		result_elapsed+=delta
 		duel.advance_result_visuals(minf(delta,.065))
@@ -256,6 +267,12 @@ func _input(event: InputEvent) -> void:
 				if mode == "fight": dispatch("command")
 			KEY_L:
 				if mode == "fight": dispatch("evade")
+			KEY_I:
+				if mode=="hub": dispatch("terminal")
+			KEY_C:
+				if mode=="fight": dispatch("cycle_core")
+			KEY_H:
+				if mode=="fight": dispatch("heal_core")
 			KEY_F3:
 				show_fps=not show_fps
 			KEY_F11:
@@ -263,7 +280,7 @@ func _input(event: InputEvent) -> void:
 					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 			KEY_ESCAPE:
 				if mode == "hub": dispatch("title")
-				elif mode in ["arena","lab","mentor","heal","terminal","result"]: dispatch("return")
+				elif mode in ["arena","lab","mentor","heal","terminal","inventory","forge","result"]: dispatch("return")
 
 func update_joy(pos: Vector2) -> void:
 	var v = (pos-joy_center())/JOY_RADIUS
@@ -292,11 +309,16 @@ func _press_at(pos: Vector2, index: int) -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] and model.stage>0:
+		if mode=="fight" and duel!=null and round_kind!="Training":
+			model.hp=clampi(int(duel.hp),1,model.max_hp())
 		save_game()
 
-func save_game() -> void:
+func save_game() -> bool:
 	model.location = {"x":hero.x,"y":hero.y}
-	model.save()
+	if not model.save():
+		notify("Save failed. Check available storage.")
+		return false
+	return true
 
 func notify(msg: String) -> void:
 	toast = msg
@@ -342,12 +364,18 @@ func finish_duel(won: bool) -> void:
 func objective() -> String:
 	if model.training == 0: return "Win a training bout at the arena."
 	if not model.counter: return "Learn Ivara's counter technique."
-	if model.cores < 2 and not model.fire: return "Explore the Wilds. Find cores and defeat a beast."
-	if not model.studied: return "Analyze an ember core in the lab."
-	if not model.fire: return "Awaken Fire at the research station."
+	if not model.fire and model.count_item("core_ember")<2:
+		if model.count_item("core_legacy")>0: return "Calibrate your legacy cores at the research lab."
+		return "Collect 2 Fire cores. Hunt Cinderback in the east."
+	if not model.studied and not model.fire: return "Analyze an ember core in the lab."
+	if not model.fire:
+		if model.stage<3: return "Win a field hunt before awakening."
+		return "Awaken Fire at the research station."
 	if model.mastery < 10: return "Practice Fire in training or hunts (mastery 10)."
 	if model.stage < 4: return "Challenge the Ember Sentinel."
-	return "Ember Sentinel defeated. Fire fully mastered!" if model.ember_complete() else "Ember Sentinel defeated. Train Fire to 100 mastery."
+	if model.ember_complete(): return "Ember Sentinel defeated. Fire fully mastered!"
+	if model.mastery>=model.fire_cap: return "Research Fire breakthrough (%d Fire cores)." % model.breakthrough_cost()
+	return "Train Fire to mastery %d, then research a breakthrough." % model.fire_cap if model.fire_cap<100 else "Train Fire to mastery 100."
 
 func dispatch(action: String) -> void:
 	match action:
@@ -385,44 +413,62 @@ func dispatch(action: String) -> void:
 				mode = "hub"
 				save_game()
 		"return":
-			mode = "hub"
+			treatment_kind=""
+			mode = "terminal" if mode=="inventory" else ("lab" if mode=="forge" else "hub")
 			holds.clear()
 			mouse_hold = ""
 			reset_joy()
 		"interact":
-			interact_world()
+			if mode=="hub": interact_world()
 		"terminal":
-			reset_joy()
-			mode = "terminal"
-		"train": start_duel("Training")
+			if mode=="hub":
+				reset_joy()
+				mode = "terminal"
+		"inventory":
+			if mode=="terminal": mode="inventory"
+		"forge":
+			if mode=="lab": mode="forge"
+		"train":
+			if mode=="arena": start_duel("Training")
 		"learn":
-			if model.training >= 1 and not model.counter:
+			if mode=="mentor" and model.training >= 1 and not model.counter:
 				model.counter = true
 				save_game()
 				notify("Counter learned. Time your guard just before impact.")
 		"study":
-			if model.cores >= 1 and not model.studied:
-				model.studied = true
+			if mode=="lab" and model.study():
 				save_game()
-				notify("Analysis complete: compatible Fire energy detected.")
+				notify("Fire core analyzed. No core consumed.")
 		"awaken":
-			if model.awaken():
+			if mode=="lab" and model.awaken():
 				save_game()
 				mode = "awakening"
-		"upgrade":
-			if model.upgrade():
+		"calibrate":
+			if mode=="lab" and model.calibrate_legacy():
 				save_game()
-				notify("Blade upgraded.")
-		"restore":
-			model.heal()
-			save_game()
-			notify("Health restored. All injuries treated.")
+				notify("Legacy cores calibrated into Fire cores.")
+		"breakthrough":
+			if mode=="lab" and model.breakthrough():
+				save_game()
+				notify("Fire mastery cap raised to %d. Keep practicing!" % model.fire_cap)
+		"blade","armour":
+			if mode=="forge" and model.upgrade_gear(action):
+				save_game()
+				notify("Equipment upgraded.")
+		"standard","herb","charity":
+			if mode=="heal" and treatment_kind.is_empty() and model.can_treat(action):
+				treatment_kind=action
+				treatment_remaining=Progress.TREATMENT_SECONDS[action]
+		"cycle_core":
+			if mode=="fight": cycle_core()
+		"heal_core":
+			if mode=="fight": use_selected_core()
 		"strike":
-			if duel != null: duel.attack()
+			if mode=="fight" and duel != null: duel.attack()
 		"command":
-			if duel != null: duel.command()
+			if mode=="fight" and duel != null: duel.command()
 		"evade":
-			if duel != null:
+			if mode=="fight" and duel != null:
 				var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
 				if absf(joy_value.x)>.12: axis = joy_value.x
 				duel.dodge(axis)
@@ -441,10 +487,35 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	reset_joy()
 	round_kind = kind
 	duel = Duel.new(model,kind)
+	if model.count_item(selected_core)==0: cycle_core()
 	result_elapsed=0.0
 	mode = "fight"
 	holds.clear()
 	mouse_hold = ""
+
+func cycle_core() -> void:
+	var available: Array = []
+	for id in Items.CORE_IDS:
+		if model.count_item(id)>0: available.append(id)
+	if available.is_empty():
+		selected_core="core_ember"
+		return
+	selected_core=available[(available.find(selected_core)+1)%available.size()]
+
+func use_selected_core() -> void:
+	if duel==null or not duel.can_use_core(selected_core): return
+	var old_hp: float=duel.hp
+	var old_saved_hp: int=model.hp
+	if not duel.use_core(selected_core): return
+	if not save_game():
+		model.add_item(selected_core)
+		model.hp=old_saved_hp
+		duel.hp=old_hp
+		duel.core_uses-=1
+		duel.core_cd=0.0
+		duel.notice="Recovery cancelled: save failed."
+		return
+	if model.count_item(selected_core)==0: cycle_core()
 
 func tx(p: Vector2, message: String, size: int = 22, color: Color = TEXT) -> void:
 	Art.text(self,p,message,size,color)
@@ -519,7 +590,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.2.6",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.0",16,DIM)
 
 func draw_naming() -> void:
 	Art.sky(self,elapsed,false,bounds)
@@ -590,7 +661,7 @@ func draw_minimap() -> void:
 		draw_rect(Rect2(map.position+site.at*scale_vec-Vector2(3,3),Vector2(6,6)),GOLD)
 	for obj in World.ENCOUNTERS:
 		if world.encounter_available(obj.id) and not (obj.id=="sentinel" and model.stage>=4):
-			draw_circle(map.position+world.encounter_position(obj)*scale_vec,2.5,RED)
+			draw_circle(map.position+world.encounter_position(obj)*scale_vec,3.5 if obj.kind=="Cinderback" else 2.5,Color("#ffb35e") if obj.kind=="Cinderback" else RED)
 	draw_circle(map.position+hero*scale_vec,5,Color("#fff2c5"))
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
 
@@ -629,7 +700,7 @@ func draw_hub() -> void:
 	else:
 		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),"Interact  [E]","interact",false,false)
 	tx(Vector2(bounds.position.x+38,bounds.end.y-27),"Drag to move",17,TEXT)
-	if hero.x<1200 and model.cores<2 and model.training>0:
+	if hero.x<1200 and not model.fire and model.count_item("core_ember")<2 and model.training>0:
 		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
 		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
 
@@ -653,21 +724,55 @@ func draw_facility() -> void:
 			Art.fighter(self,Vector2(410,510),1,elapsed,0,true,0,1.85)
 			button(Rect2(74,594,714,60),"Technique mastered" if model.counter else "Learn counter  ·  1 arena win","learn",true,model.training>=1 and not model.counter)
 		"lab":
-			heading("BRACKENREACH / FACILITY","Research laboratory","Core analysis and affinity development")
-			tx(Vector2(74,169),"Compatible affinity: Fire",32)
-			text_wrap(Vector2(74,210),"Analyze a recovered core to identify the signature. Awakening requires two cores, at least ten bond resonance, and a successful analysis. Further casting earns mastery.",700,22,DIM,30)
-			Art.serpent(self,Vector2(425,378),2.1,elapsed,model.fire)
-			button(Rect2(74,453,714,55),"Core analyzed" if model.studied else "Analyze core  ·  requires 1 core","study",false,model.cores>=1 and not model.studied)
-			button(Rect2(74,522,714,55),"Fire awakened" if model.fire else "Awaken Fire  ·  2 cores / 10 bond","awaken",true,model.can_awaken())
-			button(Rect2(74,590,714,55),"Blade upgrade  ·  25 coins","upgrade",false,model.coins>=25 and model.blade<3)
+			heading("BRACKENREACH / FACILITY","Research laboratory","Affinity development")
+			tx(Vector2(74,170),"Fire affinity",32)
+			tx(Vector2(74,207),"Fire cores: %d  ·  Bond: %d" % [model.count_item("core_ember"),model.bond],23,GOLD)
+			text_wrap(Vector2(74,249),"Study one Fire core without consuming it. Awakening needs two Fire cores, ten bond and a field victory. Practice, then raise your mastery cap.",700,21,DIM,28)
+			button(Rect2(74,338,714,55),"Core analyzed" if model.studied else "Analyze Fire core  ·  requires 1","study",false,model.can_study())
+			button(Rect2(74,402,714,55),"Fire awakened" if model.fire else "Awaken Fire  ·  2 Fire cores / 10 bond","awaken",true,model.can_awaken())
+			var breakthrough_label = "Mastery cap %d → %d  ·  %d Fire cores" % [model.fire_cap,model.fire_cap+20,model.breakthrough_cost()]
+			if not model.fire: breakthrough_label="Breakthrough locked until awakening"
+			elif model.fire_cap>=100: breakthrough_label="Maximum mastery cap unlocked"
+			button(Rect2(74,466,714,55),breakthrough_label,"breakthrough",false,model.can_breakthrough())
+			button(Rect2(74,530,714,55),"Calibrate %d legacy cores → Fire" % model.count_item("core_legacy"),"calibrate",false,model.count_item("core_legacy")>0)
+			button(Rect2(74,594,714,55),"Equipment workshop","forge",true)
+		"forge":
+			heading("BRACKENREACH / LAB","Equipment workshop","Upgrade your equipment")
+			tx(Vector2(74,170),"Materials: %d twigs  ·  %d coins" % [model.count_item("twig"),model.coins],27,GOLD)
+			for i in range(2):
+				var slot="blade" if i==0 else "armour"
+				var tier: int=model.get(slot)
+				var y=225+i*205
+				tx(Vector2(74,y),"%s  ·  Tier %d" % [slot.capitalize(),tier],31)
+				tx(Vector2(74,y+40),"Sword strike damage: %d" % (13+tier*3) if i==0 else "Incoming damage reduction: %d%%" % ((tier-1)*12),23,DIM)
+				var cost:Dictionary=model.gear_cost(slot)
+				var label="Maximum tier" if cost.is_empty() else "Upgrade to tier %d  ·  %d twigs + %d coins" % [tier+1,cost.twig,cost.coins]
+				button(Rect2(74,y+75,714,60),label,slot,true,model.can_upgrade_gear(slot))
 		"heal":
 			heading("BRACKENREACH / FACILITY","Infirmary","Recovery is part of the journey.")
 			tx(Vector2(74,181),"Vitality and injuries",34)
-			text_wrap(Vector2(74,229),"Field combat carries lasting consequences. Severe defeat reduces your maximum vitality. This prototype's infirmary provides free, immediate treatment.",700,24,DIM,35)
-			tx(Vector2(74,367),"Health:  %d / %d" % [model.hp,model.max_hp()],27)
-			Art.bar(self,Rect2(74,383,681,20),model.hp/float(model.max_hp()),MINT)
-			tx(Vector2(74,443),"Injuries:  %d" % model.injury,24,RED if model.injury else MINT)
-			button(Rect2(74,594,714,60),"Receive treatment","restore",true,model.hp<100 or model.injury>0)
+			text_wrap(Vector2(74,229),"Treatment restores health and removes injuries. Herbs accelerate recovery. Leave before completion to cancel without spending anything.",700,23,DIM,32)
+			tx(Vector2(74,335),"Health: %d / %d    ·    Injuries: %d" % [model.hp,model.max_hp(),model.injury],25)
+			Art.bar(self,Rect2(74,352,714,18),model.hp/float(model.max_hp()),MINT)
+			if not treatment_kind.is_empty():
+				tx(Vector2(74,434),"Treating... %.1f seconds" % treatment_remaining,27,MINT)
+				Art.bar(self,Rect2(74,460,714,25),1.0-treatment_remaining/Progress.TREATMENT_SECONDS[treatment_kind],MINT)
+				button(Rect2(74,594,714,60),"Cancel treatment","return")
+			else:
+				button(Rect2(74,406,714,66),"Standard treatment  ·  8 coins / 6s","standard",false,model.can_treat("standard"))
+				button(Rect2(74,485,714,66),"Herbal treatment  ·  8 coins + 1 herb / 1.5s","herb",true,model.can_treat("herb"))
+				button(Rect2(74,564,714,66),"Charity treatment  ·  free / 10s","charity",false,model.can_treat("charity"))
+		"inventory":
+			heading("BRACKENREACH / PERSONAL","Satchel","Resources and materials")
+			tx(Vector2(74,171),"Cores",32)
+			var ids=["core_ember","core_earth","core_legacy","twig","herb"]
+			var uses=["Fire awakening, mastery or emergency healing","Future Earth affinity or emergency healing","Calibrate at lab or use for emergency healing","Upgrade sword and armour","Accelerate treatment at the infirmary"]
+			for i in range(ids.size()):
+				var y=219+i*83
+				tx(Vector2(74,y),Items.item_name(ids[i]),26)
+				tx(Vector2(678,y),"× %d" % model.count_item(ids[i]),25,GOLD)
+				tx(Vector2(74,y+29),uses[i],19,DIM)
+				Art.line(self,Vector2(74,y+42),Vector2(788,y+42),Color("#415b58"),1)
 		"terminal":
 			heading("BRACKENREACH / PERSONAL","Summoner terminal","Offline mission and progress tracker")
 			tx(Vector2(74,170),"Active mission",33)
@@ -679,10 +784,10 @@ func draw_facility() -> void:
 			Art.bar(self,Rect2(74,370,714,17),model.mastery/100.0,Color("#ff9960"))
 			tx(Vector2(74,422),"Ember Sentinel: "+("Defeated" if model.stage>=4 else "Not defeated"),23,MINT if model.stage>=4 else DIM)
 			tx(Vector2(74,463),"Water / further affinities: not yet available",21,DIM)
-			tx(Vector2(74,496),"More trials will arrive in later builds.",18,DIM)
+			tx(Vector2(74,496),"Fire mastery cap: %d" % model.fire_cap,20,GOLD)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
 			tx(Vector2(74,576),"Training victories: %d" % model.training,23)
-			tx(Vector2(74,618),"Satchel: %d twigs · %d Wildleaf herbs" % [int(model.inventory.get("twig",0)),int(model.inventory.get("herb",0))],22,MINT)
+			button(Rect2(74,594,714,60),"Open satchel  ·  %d cores" % model.cores,"inventory",true)
 	draw_stats()
 
 func draw_stats() -> void:
@@ -691,8 +796,8 @@ func draw_stats() -> void:
 	ct(Vector2(1045,308),model.display_beast(),fit_caption(model.display_beast(),335,29))
 	ct(Vector2(1045,340),"Rank %s   •   %s" % ["E" if model.fire else "F","Fire" if model.fire else "Dormant"],19,DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
-	for i in range(6):
-		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade]][i]
+	for i in range(7):
+		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade],["Armour","Tier %d" % model.armour]][i]
 		tx(Vector2(879,403+39*i),row[0],20,DIM)
 		var w = ThemeDB.fallback_font.get_string_size(row[1],HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 		tx(Vector2(1212-w,403+39*i),row[1],20,TEXT)
@@ -740,6 +845,12 @@ func draw_fight() -> void:
 	if duel.notice_time > 0:
 		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)
+	if mode=="fight" and round_kind!="Training":
+		panel(Rect2(28,114,330,120),Color(.055,.11,.13,.93),Color("#6c8173"),8)
+		button(Rect2(36,122,314,48),"%s ×%d  [C]" % [Items.item_name(selected_core),model.count_item(selected_core)],"cycle_core",false,model.cores>0)
+		var heal_label="Heal +25  ·  %d/%d  [H]" % [duel.CORE_LIMIT-duel.core_uses,duel.CORE_LIMIT]
+		if duel.core_cd>0: heal_label="Recovery cooldown %.1fs" % duel.core_cd
+		button(Rect2(36,178,314,48),heal_label,"heal_core",true,duel.can_use_core(selected_core))
 	draw_joystick()
 	button(Rect2(bounds.position.x+240,bounds.end.y-110,130,80),"GUARD","guard")
 	button(Rect2(bounds.position.x+384,bounds.end.y-110,130,80),"EVADE","evade",false,duel.stamina>=25 and duel.evade<=0)
