@@ -1,284 +1,264 @@
 extends RefCounted
-## Original articulated combat rigs and short-lived, deterministic effects.
+## Sprite-rig combat presentation and short-lived, deterministic effects.
 ## All poses consume simulation state; never determine damage or collision.
 const Art = preload("res://scripts/art.gd")
+const Woodland = preload("res://scripts/woodland_art.gd")
+const Rig = preload("res://scripts/sprite_rig.gd")
 const INK = Color("#101c25")
-const LEATHER = Color("#655044")
-const STEEL = Color("#bacbc9")
-const GOLD = Color("#dec18a")
-const COAT = Color("#416c6a")
-const SHADOW = Color("#263e47")
+const GOLD = Color("#ffd98f")
 const FIRE = Color("#ff9b52")
 const MINT = Color("#8ee6df")
+const HERO_SCALE = .60
+const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel"}
+## Cool moonlight multiplies the daylight sprites into the arena painting.
+const MOON = Color(.90,.96,1.06)
+## Shake transform shared by every rig drawn in the current frame.
+static var frame: Transform2D = Transform2D.IDENTITY
+static var _glow: Texture2D
 
-static func limb(c: CanvasItem, a: Vector2, b: Vector2, col: Color, width: float) -> void:
-	Art.line(c,a,b,INK,width+3)
-	Art.line(c,a,b,col,width)
-	c.draw_circle(b,width*.46,col)
+static func glow(c:CanvasItem,at:Vector2,size:float,col:Color) -> void:
+	if _glow==null: _glow=Woodland.glow_texture()
+	Woodland.glow(c,_glow,at,Vector2.ONE*size,col)
 
-static func sword(c: CanvasItem, hand: Vector2, angle: float) -> void:
-	var along = Vector2.from_angle(angle)
-	var across = along.orthogonal()
-	var guard = hand + along*12
-	var shoulder = guard + along*5
-	var tip = guard + along*77
-	Art.line(c,hand-along*10,guard,INK,10)
-	Art.poly(c,[shoulder-across*7,shoulder+across*7,tip-along*8+across*3,tip,tip-along*9-across*3],STEEL)
-	Art.poly(c,[shoulder,shoulder+across*7,tip-along*8+across*3,tip],Color("#6f939e"))
-	Art.line(c,guard-across*13,guard+across*13,GOLD,5)
-	Art.line(c,hand-along*10-across*3,hand-along*10+across*3,GOLD,5)
+static func flash_tint(amount:float) -> Color:
+	# Values above one push the sprite towards white for a readable hit flash.
+	return Color(MOON.r+amount*1.35,MOON.g+amount*1.25,MOON.b+amount*1.2)
 
-static func slash(c: CanvasItem, center: Vector2, a: float, b: float, alpha: float) -> void:
-	var col = Color(1.0,.89,.64,alpha)
-	var points: Array = []
-	for i in range(17):
-		var u = float(i)/16.0
-		var v = lerpf(a,b,u)
-		points.append(center+Vector2.from_angle(v)*(99.0+sin(u*PI)*12.0))
-	for i in range(16,-1,-1):
-		var u = float(i)/16.0
-		var v = lerpf(a,b,u)
-		points.append(center+Vector2.from_angle(v)*(93.0-sin(u*PI)*22.0))
-	Art.poly(c,points,col)
-	c.draw_arc(center,104.0,a,b,24,Color(1,.96,.82,alpha*.9),2.5,true)
+## Tapered, fading blade trail between two absolute sword angles.
+static func slash(c:CanvasItem,center:Vector2,face:float,from:float,to:float,radius:float,alpha:float) -> void:
+	var steps=18
+	for layer in range(2):
+		var points=PackedVector2Array()
+		var colors=PackedColorArray()
+		var indices=PackedInt32Array()
+		for i in range(steps+1):
+			var u=float(i)/steps
+			var dir=Vector2.from_angle(lerpf(from,to,u))*Vector2(face,1)
+			var width=(50.0 if layer==0 else 17.0)*pow(u,1.2)
+			var col=Color(.55,.80,1.0,alpha*.60*u) if layer==0 else Color(1,.98,.90,alpha*u*u)
+			points.append(center+dir*radius)
+			points.append(center+dir*(radius-width))
+			colors.append(col)
+			colors.append(Color(col,0.0 if layer==0 else col.a*.3))
+			if i<steps: indices.append_array(PackedInt32Array([i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2]))
+		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),indices,points,colors)
 
-static func hero(c:CanvasItem, p:Vector2, d, t:float, end_time:float) -> void:
-	var f: float = d.direction()
-	var bob: float = sin(t*4.0)*1.5
-	var stride: float = sin(d.player_stride) if d.player_moving else 0.0
-	var stride_b: float = cos(d.player_stride) if d.player_moving else 0.0
-	var hip = Vector2(0,-49+bob-absf(stride)*3)
-	var shoulder = Vector2(9,-91+bob-absf(stride)*3)
-	var rear_foot = Vector2(-24+stride*25,-maxf(0.0,stride_b)*13)
-	var front_foot = Vector2(27-stride*25,-maxf(0.0,-stride_b)*13)
-	var hand = Vector2(38,-77+bob)
-	var offhand = Vector2(-11,-60+bob)
-	var blade_angle = -0.86
-	var tilt: float = 0.0
-	var spin: float = 0.0
-	var trail_a: float = 0.0
-	var trail_b: float = 0.0
-	var trail_alpha: float = 0.0
-	var roll_progress: float = clampf((.38-d.evade)/.38,0,1)
-	var down: bool = d.result == -1 and d.hp <= 0
-	if down:
-		tilt = -smoothstep(0.0,.46,end_time)*1.34
-		hip.y += 25*smoothstep(0.0,.45,end_time)
-		shoulder.y += 20*smoothstep(0.0,.45,end_time)
-	elif d.evade > 0:
-		f=d.dodge_face
-		var squash: float = sin(roll_progress*PI)
-		hip = hip.lerp(Vector2(0,-34),squash)
-		shoulder = shoulder.lerp(Vector2(12,-50),squash)
-		hand = hand.lerp(Vector2(6,-29),squash)
-		offhand = offhand.lerp(Vector2(22,-24),squash)
-		rear_foot = rear_foot.lerp(Vector2(-9,-18),squash)
-		front_foot = front_foot.lerp(Vector2(18,-15),squash)
-		spin = TAU*smoothstep(.03,.83,roll_progress)*f
-		# Foot streaks indicate motion without moving the hitbox.
-		for i in range(3):
-			var ghost_x: float = lerpf(d.dodge_origin,p.x,float(i+1)/4.0)
-			c.draw_line(Vector2(ghost_x,539-i*5),Vector2(ghost_x-f*(38+i*10),539-i*5),Color(.83,.94,.88,.32*(1-roll_progress)),3-i*.6,true)
-	elif d.swing > 0:
-		var elapsed:float = .38-d.swing
-		var alternate: bool = d.strike_index%2==0
-		var wind_angle:float = -2.3 if not alternate else 2.45
-		var impact_angle:float = .65 if not alternate else -.58
-		if elapsed < .13:
-			var prep:float = smoothstep(0.0,.13,elapsed)
-			hip.x -= 13*prep
-			shoulder.x -= 17*prep
-			hand = hand.lerp(Vector2(-6,-102) if not alternate else Vector2(4,-54),prep)
-			blade_angle=lerp_angle(blade_angle,wind_angle,prep)
-		elif elapsed < .25:
-			# The slash crosses its contact pose exactly near the model's
-			# .19-second hit, then follows through rather than snapping.
-			var sweep:float = smoothstep(.13,.25,elapsed)
-			hip.x += lerpf(-13,15,sweep)
-			shoulder.x += lerpf(-17,25,sweep)
-			hand=(Vector2(-6,-102) if not alternate else Vector2(4,-54)).lerp(Vector2(64,-68 if not alternate else -98),sweep)
-			blade_angle=lerpf(wind_angle,impact_angle,sweep)
-			trail_a=minf(wind_angle,blade_angle)
-			trail_b=maxf(wind_angle,blade_angle)
-			trail_alpha=.74*sweep
-			front_foot.x += 16*sweep
+static func stance(t:float) -> Dictionary:
+	var pose=Rig.rest_pose()
+	var breath=sin(t*3.2)
+	pose.hip=Vector2(-3,0)
+	pose.near=-.34
+	pose.near_knee=.26
+	pose.far=.42
+	pose.far_knee=.12
+	pose.lean=.10+.018*breath
+	pose.head=-.06+.02*sin(t*3.2-.6)
+	pose.arm=1.12+.05*breath
+	pose.fore=.10+.05*breath
+	pose.blade=-.82+.05*sin(t*3.2-.5)
+	pose.off_arm=2.0
+	pose.off_fore=.55
+	pose.cape=.08
+	return pose
+
+static func hero_pose(d,t:float,end_time:float) -> Dictionary:
+	var pose=stance(t)
+	if d.player_moving and d.swing<=0 and d.evade<=0:
+		var walk=Rig.walk_pose(d.player_stride,t)
+		for key in ["near","near_knee","far","far_knee","cape","flutter"]: pose[key]=walk[key]
+		pose.lean+=.06
+	if d.result==-1 and d.hp<=0:
+		var fall=smoothstep(0.0,.55,end_time)
+		var down=stance(0.0)
+		down.near=.9; down.near_knee=1.75; down.far=.75; down.far_knee=1.65
+		down.lean=.62; down.head=.42; down.arm=1.5; down.fore=1.3; down.blade=1.15
+		down.off_arm=1.45; down.off_fore=1.3; down.cape=-.25
+		return Rig.blend(pose,down,fall)
+	if d.evade>0:
+		var u=clampf((.38-d.evade)/.38,0,1)
+		var tuck=sin(u*PI)
+		var roll=Rig.rest_pose()
+		roll.near=1.55; roll.near_knee=2.0; roll.far=1.35; roll.far_knee=1.9
+		roll.lean=.75; roll.head=.45; roll.arm=1.0; roll.fore=.2; roll.blade=2.4
+		roll.off_arm=.9; roll.off_fore=.6; roll.cape=.5; roll.flutter=2.2; roll.lift=84.0
+		pose=Rig.blend(pose,roll,pow(tuck,.6))
+		pose.spin=TAU*smoothstep(.04,.88,u)
+		return pose
+	if d.swing>0:
+		var e:float=.38-d.swing
+		var high:bool=d.strike_index%2==1
+		var wind=pose.duplicate()
+		var hit=pose.duplicate()
+		wind.near=-.22; wind.near_knee=.42; wind.far=.18; wind.far_knee=.30; wind.hip=Vector2(-12,0)
+		wind.lean=-.16; wind.head=.06; wind.off_arm=1.2; wind.off_fore=.3; wind.cape=-.05
+		hit.near=-.72; hit.near_knee=.16; hit.far=.78; hit.far_knee=.30; hit.hip=Vector2(20,0)
+		hit.lean=.30; hit.head=-.16; hit.off_arm=2.5; hit.off_fore=1.7; hit.cape=.55; hit.flutter=2.4
+		if high:
+			wind.arm=-2.05; wind.fore=-2.2; wind.blade=-2.75
+			hit.arm=.50; hit.fore=.42; hit.blade=.72
 		else:
-			var follow:float = smoothstep(.25,.38,elapsed)
-			hip.x += 15*(1-follow)
-			shoulder.x += 25*(1-follow)
-			hand = Vector2(64,-68 if not alternate else -98).lerp(hand,follow)
-			blade_angle = lerp_angle(impact_angle,-.86,follow)
-			trail_a=minf(wind_angle,impact_angle)
-			trail_b=maxf(wind_angle,impact_angle)
-			trail_alpha=(1-follow)*.74
-			front_foot.x += 16*(1-follow)
+			wind.arm=1.95; wind.fore=2.05; wind.blade=2.55
+			hit.arm=-.35; hit.fore=-.50; hit.blade=-.92
+		# Contact sits on the model's .19-second hit.
+		if e<.12: pose=Rig.blend(pose,wind,ease(e/.12,.45))
+		elif e<.21: pose=Rig.blend(wind,hit,smoothstep(.12,.21,e))
+		else: pose=Rig.blend(hit,pose,smoothstep(.27,.38,e))
 	elif d.guard:
-		hip += Vector2(-9,6)
-		shoulder += Vector2(-2,8)
-		hand=Vector2(37,-86)
-		offhand=Vector2(26,-80)
-		blade_angle=-1.48
+		pose.near=-.50; pose.near_knee=.62; pose.far=.55; pose.far_knee=.55
+		pose.lean=.16; pose.head=-.10; pose.arm=.62; pose.fore=-.35; pose.blade=-1.62
+		pose.off_arm=.75; pose.off_fore=-.45
 	elif d.hit_flash>0:
-		var recoil:float = sin(clampf(d.hit_flash/.25,0,1)*PI*.5)
-		hip.x -= recoil*8
-		shoulder.x -= recoil*23
-		tilt=-.19*recoil*f
-		hand.x -= recoil*13
+		var recoil=sin(clampf(d.hit_flash/.25,0,1)*PI*.5)
+		pose.hip.x-=16*recoil
+		pose.lean-=.42*recoil
+		pose.head-=.26*recoil
+		pose.arm+=.7*recoil
+		pose.blade+=.9*recoil
+		pose.far+=.3*recoil
 	elif d.result==1:
-		var lift:float = smoothstep(0.0,.55,end_time)
-		hand=hand.lerp(Vector2(20,-116),lift)
-		blade_angle=lerp_angle(blade_angle,-1.62,lift)
-	var center = p+Vector2(0,-34)
-	# Rotate around hips for the roll while preserving the ground anchor.
-	c.draw_set_transform(center,spin+tilt,Vector2(f,1))
-	var offset=Vector2(0,34)
-	hip+=offset; shoulder+=offset; hand+=offset; offhand+=offset
-	rear_foot+=offset; front_foot+=offset
-	var rear_knee:Vector2 = (hip+rear_foot)*.5+Vector2(-12,-4)
-	var front_knee:Vector2 = (hip+front_foot)*.5+Vector2(9,-3)
-	var armor:Color = COAT.lerp(Color("#e0bd9f"),.45 if d.hit_flash>0 else 0.0)
-	var head = shoulder+Vector2(2,-24)
-	# Shadowed far limbs, long coat and scarf; full articulated joints.
-	limb(c,hip+Vector2(-7,0),rear_knee,SHADOW,14)
-	limb(c,rear_knee,rear_foot,SHADOW,12)
-	Art.line(c,rear_foot+Vector2(-7,-2),rear_foot+Vector2(9,-2),INK,9)
-	var cape_tail = hip+Vector2(-24-stride*9,13)
-	Art.poly(c,[shoulder+Vector2(-14,-3),shoulder+Vector2(4,-6),hip+Vector2(-5,4),cape_tail+Vector2(-12,15),cape_tail],SHADOW)
-	Art.poly(c,[shoulder+Vector2(-19,-2),shoulder+Vector2(13,-4),hip+Vector2(16,1),hip+Vector2(-13,5)],armor)
-	Art.poly(c,[shoulder+Vector2(-19,-2),shoulder+Vector2(-7,-2),hip+Vector2(-4,4),hip+Vector2(-13,5)],Color("#2c4c51"))
-	Art.line(c,hip+Vector2(-13,-1),hip+Vector2(15,-3),LEATHER,7)
-	c.draw_rect(Rect2(hip+Vector2(1,-4),Vector2(7,7)),GOLD)
-	limb(c,hip+Vector2(7,1),front_knee,Color("#324b51"),15)
-	limb(c,front_knee,front_foot,SHADOW,13)
-	Art.line(c,front_foot+Vector2(-7,-2),front_foot+Vector2(12,-2),INK,10)
-	limb(c,shoulder+Vector2(-11,5),(shoulder+offhand)*.5+Vector2(-13,3),SHADOW,11)
-	limb(c,(shoulder+offhand)*.5+Vector2(-13,3),offhand,LEATHER,10)
-	c.draw_circle(head,14,INK)
-	c.draw_circle(head+Vector2(2,1),11,Color("#d1ae8c"))
-	Art.poly(c,[head+Vector2(-15,2),head+Vector2(-14,-10),head+Vector2(-7,-17),head+Vector2(10,-15),head+Vector2(15,-5),head+Vector2(7,-7),head+Vector2(-6,4)],Color("#172d36"))
-	Art.line(c,head+Vector2(6,-1),head+Vector2(10,-1),INK,2.5)
-	Art.poly(c,[shoulder+Vector2(-6,-11),shoulder+Vector2(13,-9),shoulder+Vector2(12,-2),shoulder+Vector2(-12,-1)],Color("#b2845b"))
-	var scarf = shoulder+Vector2(-15,-8)
-	Art.poly(c,[scarf,scarf+Vector2(-29-stride*7,-5+sin(t*7)*3),scarf+Vector2(-37-stride*6,4+sin(t*7)*4),scarf+Vector2(3,6)],Color("#92663f"))
-	var elbow = (shoulder+hand)*.5+Vector2(3,9)
-	limb(c,shoulder+Vector2(5,5),elbow,armor,13)
-	limb(c,elbow,hand,LEATHER,11)
-	c.draw_circle(hand,6,Color("#be9677"))
-	sword(c,hand,blade_angle)
-	if trail_alpha>.015 and absf(trail_a-trail_b)>.04: slash(c,shoulder+Vector2(4,18),trail_a,trail_b,trail_alpha)
-	if d.guard and d.evade<=0 and not down:
-		c.draw_arc(shoulder+Vector2(36,25),50,-1.35,1.35,22,Color(.35,.85,.88,.17),9,true)
-		c.draw_arc(shoulder+Vector2(36,25),51,-1.35,1.35,22,Color(.6,.92,.94,.8),2,true)
-	c.draw_set_transform(Vector2.ZERO)
+		var lift=smoothstep(0.0,.55,end_time)
+		var cheer=Rig.idle_pose(t)
+		cheer.arm=-1.15; cheer.fore=-1.35; cheer.blade=-1.50; cheer.head=-.10
+		pose=Rig.blend(pose,cheer,lift)
+	return pose
+
+static func hero(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
+	var face:float=d.dodge_face if d.evade>0 else d.direction()
+	var pose=hero_pose(d,t,end_time)
+	if d.evade>0:
+		# Afterimages mark the path without implying a moved hitbox.
+		var u=clampf((.38-d.evade)/.38,0,1)
+		for i in range(3):
+			var back=lerpf(d.dodge_origin,p.x,float(i)/3.0)
+			if absf(back-p.x)>14: Rig.hero(c,Vector2(back,p.y),HERO_SCALE,face,pose,t,Color(.45,.80,1.0,.20*(1-u)*(i+1)/2.0),frame)
+	var at=Rig.hero(c,p,HERO_SCALE,face,pose,t,flash_tint(d.hit_flash/.25 if d.hit_flash>0 else 0.0),frame)
+	if d.swing>0:
+		var e:float=.38-d.swing
+		var high:bool=d.strike_index%2==1
+		var from=-2.75 if high else 2.55
+		var to=.72 if high else -.92
+		var sweep=smoothstep(.12,.21,e)
+		var alpha=1.0 if e<.22 else 1.0-smoothstep(.22,.34,e)
+		var start=lerpf(from,to,smoothstep(.19,.36,e))
+		var stop=lerpf(from,to,sweep)
+		if sweep>.05 and absf(stop-start)>.05: slash(c,at.shoulder+Vector2(14*face,4),face,start,stop,91.0,alpha)
+	if d.guard and d.evade<=0 and d.result==0:
+		var center=p+Vector2(26*face,-66)
+		for i in range(3):
+			c.draw_arc(center,50+i*3,-1.2 if face>0 else PI-1.2,1.2 if face>0 else PI+1.2,24,Color(.55,.92,1.0,[.75,.28,.12][i]),[2.5,5.0,8.0][i],true)
+		var glint=.5+.5*sin(t*9.0)
+		c.draw_circle(at.tip,3+glint*2,Color(.8,1,1,.5))
 
 static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
-	var face:float = -d.direction()
+	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
-	var training:bool=d.kind=="Training"
-	var scale_size:float = 1.30 if boss else .89
-	var color = Color("#584448") if boss else Color("#3a5750")
-	var armor = Color("#9b6c54") if boss else Color("#7d9c73")
-	if d.kind=="Cinderback":
-		color=Color("#684839")
-		armor=Color("#c48852")
-	var step:float=sin(d.enemy_stride) if d.enemy_moving else 0.0
-	var lift:float=cos(d.enemy_stride) if d.enemy_moving else 0.0
-	if training:
-		color=Color("#766046")
-		armor=Color("#b99a67")
-	var prep:float=0.0
-	var lunge:float=0.0
-	var crouch:float=sin(t*4.0)*2
+	var size=.86 if boss else .60
+	var pose=Rig.beast_idle(t)
+	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
+	var prep=0.0
+	var offset=Vector2.ZERO
 	if d.warning>0:
 		var duration:float=1.04 if d.heavy else (.63 if boss else .82)
 		prep=smoothstep(0.0,1.0,1-d.warning/duration)
-		crouch=(16 if d.heavy else 9)*prep
+		if d.heavy:
+			# Rear up: unmistakably different from the light head-butt.
+			pose.tilt=-.34*prep
+			pose.head=-.20*prep
+			pose.lift=[34.0*prep,26.0*prep,0.0,0.0]
+			pose.swing=[16.0*prep,10.0*prep,0.0,0.0]
+			offset=Vector2(-14*face,2)*prep
+		else:
+			pose.crouch=16*prep
+			pose.surge=-15*prep
+			pose.head=.30*prep
+			offset=Vector2(-10*face,0)*prep
+		var tremble=sin(t*46.0)*1.6*prep*prep
+		offset.x+=tremble
 	elif d.enemy_impact>0:
 		face=d.impact_face
-		lunge=sin(clampf(d.enemy_impact/.32,0,1)*PI*.7)
-		crouch=-10*lunge
+		var snap=sin(clampf(d.enemy_impact/.32,0,1)*PI*.62)
+		pose.surge=30*snap
+		pose.crouch=(20.0 if d.impact_heavy else 4.0)*snap
+		pose.head=(-.10 if d.impact_heavy else -.38)*snap
+		pose.swing=[26*snap,20*snap,-16*snap,-20*snap]
+		offset=Vector2(face*(30 if d.impact_heavy else 22)*snap,0)
 	elif d.recovering>0:
-		crouch=9*minf(1.0,d.recovering*2)
+		# Panting with a lowered head advertises the opening.
+		var tired=minf(1.0,d.recovering*2.5)
+		pose.crouch=11*tired+3*sin(t*9.0)*tired
+		pose.head=.26*tired
 	if d.enemy_flash>0:
-		color=color.lerp(Color("#f4dac1"),.62)
-		armor=armor.lerp(Color("#f4dac1"),.45)
-	var collapse:float=smoothstep(0.0,.52,end_time) if d.result==1 else 0.0
-	var shift:float= -prep*13 + lunge*(33 if d.impact_heavy else 22)
-	shift-=12*minf(1.0,d.enemy_flash/.18)
-	p+=Vector2(face*shift,collapse*37+crouch*.18)
-	c.draw_set_transform(p,face*collapse*.25,Vector2(face*scale_size,scale_size*(1-collapse*.34)))
-	# Segmented legs: stride, planted paws and heavy wind-up foreleg lift.
-	for i in range(4):
-		var x:float=[-49.0,-19.0,26.0,54.0][i]
-		var phase:float=step*(1 if i%2==0 else -1)
-		var paw=Vector2(x+phase*17,-maxf(0.0,lift*(1 if i%2==0 else -1))*10)
-		if i>=2 and d.heavy and d.warning>0: paw.y-=prep*22
-		var joint=Vector2(x+phase*8,-28+crouch*.25)
-		limb(c,Vector2(x,-53+crouch),joint,color.darkened(.24 if i%2==0 else .05),18)
-		limb(c,joint,paw,color,17)
-		Art.line(c,paw+Vector2(-8,-2),paw+Vector2(11,-2),INK,8)
-	var back=Vector2(-53,-82+crouch)
-	var neck=Vector2(37,-84+crouch-prep*(16 if d.heavy else 0))
-	Art.poly(c,[back+Vector2(-10,29),back+Vector2(-19,-9),Vector2(-21,-115+crouch),Vector2(21,-110+crouch),neck+Vector2(12,4),Vector2(65,-40+crouch),Vector2(35,-24+crouch),Vector2(-49,-25+crouch)],color)
-	# Armor plates have their own highlights and an irregular outline.
-	for i in range(4):
-		var q=Vector2(-49+i*23,-92+crouch+absf(i-1.3)*5)
-		var top=q+Vector2(-9,-26-(12 if boss else 0)-i%2*8)
-		Art.poly(c,[q+Vector2(-15,9),top,q+Vector2(17,-8),q+Vector2(10,15)],armor.darkened(i*.035))
-		Art.line(c,top,q+Vector2(17,-8),armor.lightened(.18),2.5)
-	var muzzle=neck+Vector2(46+lunge*7,11+prep*7)
-	Art.poly(c,[neck+Vector2(-12,-14),neck+Vector2(22,-24),muzzle+Vector2(8,-8),muzzle+Vector2(0,16),neck+Vector2(6,23),neck+Vector2(-11,11)],color)
-	Art.poly(c,[neck+Vector2(14,-17),neck+Vector2(20,-54),neck+Vector2(29,-19)],armor)
-	Art.line(c,muzzle+Vector2(-18,8),muzzle+Vector2(3,4),INK,3)
-	var eye=neck+Vector2(28,-9)
-	var eye_color=Color("#ff8055") if boss else Color("#d0e7b2")
-	if d.warning>0: c.draw_circle(eye,12,Color(1,.28,.14,.25+.22*prep))
-	c.draw_circle(eye,4.5,eye_color)
-	c.draw_circle(eye+Vector2(1,-1),1.6,INK)
-	if d.warning>0 and d.heavy:
-		for i in range(6):
-			var theta=float(i)*TAU/6.0+t*2.0
-			c.draw_circle(neck+Vector2.from_angle(theta)*(26+prep*12),2.5,Color(1,.40,.22,.5+.4*prep))
-	c.draw_set_transform(Vector2.ZERO)
+		var jolt=clampf(d.enemy_flash/.18,0,1)
+		offset.x-=face*11*jolt
+		pose.head-=.16*jolt
+	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
+	if d.result==1:
+		var fall=smoothstep(0.0,.55,end_time)
+		pose=Rig.beast_pose()
+		pose.crouch=46*fall
+		pose.head=.42*fall
+		pose.swing=[34*fall,26*fall,-30*fall,-34*fall]
+		pose.squash=1.0-.16*fall
+		tint=tint.lerp(Color(.42,.45,.52),fall)
+		_dissolve(c,p,boss,end_time)
+	var eye=Rig.beast(c,BEAST_NAMES.get(d.kind,"thornback"),p+offset,size,face,pose,t,tint,frame)
+	if d.result!=1:
+		var glow=Color("#ffb05a") if d.kind!="Thornback" else Color("#c9f07a")
+		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
+		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
+	if boss and d.result!=1:
+		for i in range(12):
+			var u=fposmod(t*.42+i*.137,1.0)
+			c.draw_circle(p+Vector2(sin(i*7.3+t)*92,-30-u*165),1.2+2.0*(1-u),Color(1,.55+.25*sin(i),.22,(1-u)*.8))
+
+static func _dissolve(c:CanvasItem,p:Vector2,boss:bool,age:float) -> void:
+	var col=FIRE if boss else Color("#cfe39a")
+	for i in range(26):
+		var u=clampf(age*1.1-fposmod(i*.618,1.0)*.5,0.0,1.0)
+		if u>0.0 and u<1.0: c.draw_circle(p+Vector2(sin(i*5.1)*85,-18-fposmod(i*31.0,75.0)-u*110),3.2*(1-u)+.6,Color(col,(1-u)*.85))
 
 static func companion(c:CanvasItem,p:Vector2,f:float,d,t:float) -> Vector2:
-	var power:float = clampf(d.cast/.45,0,1) if d.fire else 0.0
-	var base = p+Vector2(-66*f,-4)
-	var points=PackedVector2Array()
-	for i in range(26):
-		var u=float(i)/25.0
-		var neck = pow(u,5.0)*(24+power*43)
-		points.append(base+Vector2((-50+u*87)*f,sin(u*12+t*(5 if d.player_moving else 2.8))*5-neck))
-	c.draw_polyline(points,INK,13,true)
-	c.draw_polyline(points,Color("#3e655f"),5,true)
-	var head=points[points.size()-1]
-	c.draw_circle(head,11,Color("#1b3b40"))
-	Art.poly(c,[head+Vector2(1*f,-8),head+Vector2(17*f,-1),head+Vector2(7*f,6+power*4)],Color("#24464a"))
-	c.draw_circle(head+Vector2(6*f,-3),2.4,FIRE if d.fire else GOLD)
-	if d.fire:
-		var secondary=head+Vector2(-17*f,-14)
-		Art.line(c,points[points.size()-4],secondary,INK,9)
-		c.draw_circle(secondary,7.5,Color("#234449"))
-		c.draw_circle(secondary+Vector2(4*f,-2),2,FIRE)
-		if power>0: c.draw_circle(head+Vector2(15*f,0),11+power*7,Color(1,.35,.10,.22))
-	return head+Vector2(14*f,0)
+	var power=0.0
+	if d.fire and d.cast>0: power=sin(clampf(d.cast/.45,0,1)*PI)
+	var mouth=Rig.snake(c,p+Vector2(-92*f,4),.42 if d.fire else .36,f,d.fire,t,2.0 if d.player_moving else 1.0,power,MOON,frame)
+	if d.fire and d.cast>0:
+		for i in range(3): c.draw_circle(mouth,7+i*8+power*5,Color(1,.5+.12*(2-i),.2,[.6,.25,.10][i]*power))
+	return mouth
 
 static func fire_stream(c:CanvasItem,mouth:Vector2,d) -> void:
 	if not d.fire or d.cast<=0: return
-	var alpha:float = clampf(d.cast/.20,0,1)
-	var target=Vector2(d.cast_target,478)
-	var points=PackedVector2Array()
-	for i in range(18):
-		var u=float(i)/17.0
-		var pt=mouth.lerp(target,u)+Vector2(0,-sin(u*PI)*38+sin(u*25+d.cast*25)*sin(u*PI)*7)
-		points.append(pt)
-	c.draw_polyline(points,Color(1,.24,.055,alpha*.24),27,true)
-	c.draw_polyline(points,Color(1,.49,.14,alpha*.86),12,true)
-	c.draw_polyline(points,Color(1,.91,.57,alpha*.96),4,true)
-	for i in range(15):
-		var u=fposmod(float(i)*.137+(1-d.cast/.45)*1.3,1.0)
-		var pt=mouth.lerp(target,u)+Vector2(sin(i*4.2)*12,-sin(u*PI)*38+cos(i*3.1)*14)
-		c.draw_circle(pt,2.0+float(i%3),Color(1,.71,.32,alpha*(1-u*.4)))
+	var alpha:float=clampf(d.cast/.20,0,1)
+	var reach:float=clampf((.45-d.cast)/.12,0,1)
+	var target=mouth.lerp(Vector2(d.cast_target,478),reach)
+	# Overlapping soft puffs: red outer heat, orange body and a pale core.
+	for layer in range(3):
+		for i in range(34):
+			var u=fposmod(i/34.0+(.45-d.cast)*2.4,1.0)
+			var width=lerpf(9.0,30.0,u)
+			var pt=mouth.lerp(target,u)+Vector2(0,-sin(u*PI)*34)
+			pt+=Vector2(sin(i*4.2+d.cast*31),cos(i*3.1+d.cast*27))*width*.34
+			var col:Color=[Color(.95,.20,.05,.34),Color(1,.50,.12,.62),Color(1,.93,.62,.85)][layer]
+			glow(c,pt,width*[4.2,2.6,1.25][layer],Color(col,col.a*alpha*(1.0-u*.25)))
+	if reach>=1.0 and d.cast_hit:
+		glow(c,target,210,Color(1,.55,.18,.75*alpha))
+		for i in range(12):
+			var dir=Vector2.from_angle(i*TAU/12.0+.3)
+			var far=(.33-d.cast)*260.0*(.6+.4*sin(i*5.0))
+			c.draw_circle(target+dir*far+Vector2(0,far*far*.004),2.6*alpha,Color(1,.80,.40,alpha))
+
+## Camera kick derived from recent impacts, so replaying state is identical.
+static func shake(d) -> Vector2:
+	var power=0.0
+	for event in d.effects:
+		if event.age>.26: continue
+		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0}.get(event.kind,0.0)
+		power=maxf(power,strength*pow(1.0-event.age/.26,2.0))
+	var wobble:float=d.effects[-1].age*95.0 if not d.effects.is_empty() else 0.0
+	return Vector2(sin(wobble),cos(wobble*1.37)*.6)*power
+
+## Seconds to freeze the presentation and simulation together on contact.
+static func hit_stop(kind_id:String) -> float:
+	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03}.get(kind_id,0.0)
 
 static func warning_ground(c:CanvasItem,d) -> void:
 	if d.warning<=0:return
@@ -307,13 +287,25 @@ static func effects(c:CanvasItem,d) -> void:
 		var color:Color=FIRE if kind in ["fire","hurt"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
 		if kind=="enemy_swing":
 			if age<.28:
-				var tail=1-age/.28
-				var q=Vector2(x+event.face*68,482)
-				var radius=99.0 if d.impact_heavy else 74.0
-				c.draw_arc(q,radius,-1.12 if event.face>0 else PI-1.1,1.08 if event.face>0 else PI+1.1,24,Color(.99,.46,.22,tail*.9),8*tail+1,true)
-				for i in range(7):
-					var v=Vector2(event.face*(22+i*12),sin(i*3.1)*13)
-					c.draw_circle(Vector2(x,547)+v*age*4,2+i%2,Color(.86,.57,.28,tail*.63))
+				# Three raking claw marks, plus a ground burst for heavy slams.
+				var grow=clampf(age/.07,0,1)
+				var fade=1.0-smoothstep(.08,.28,age)
+				var reach=1.35 if d.impact_heavy else 1.0
+				for claw in range(3):
+					var top=Vector2(x+event.face*(62+claw*19),428-claw*5)
+					var sweep=PackedVector2Array()
+					for i in range(9):
+						var u=i/8.0*grow
+						sweep.append(top+Vector2(event.face*(sin(u*PI*.75)*30-u*8),u*92)*reach)
+					for i in range(8):
+						var body=sin((i+.5)/8.0*PI)
+						c.draw_line(sweep[i],sweep[i+1],Color(1,.42,.20,.50*fade),3+11*body,true)
+						c.draw_line(sweep[i],sweep[i+1],Color(1,.93,.80,fade),1+4*body,true)
+				if d.impact_heavy:
+					for i in range(14):
+						var side=-1.0 if i%2 else 1.0
+						var v=Vector2(event.face*70+side*(18+i*9)*(.4+age*4.0),-sin(age/.28*PI)*(10+i*5%31))
+						glow(c,Vector2(x,550)+v,26+age*50,Color(.72,.62,.48,.50*fade))
 			continue
 		if kind=="dodge":
 			for i in range(7):

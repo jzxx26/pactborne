@@ -69,6 +69,11 @@ func visible_count(view: Rect2) -> int:
 		if view.intersects(chunk.rect): count+=1
 	return count
 
+func extent() -> Rect2:
+	var all=Rect2()
+	for chunk in chunks: all=chunk.rect if all.size==Vector2.ZERO else all.merge(chunk.rect)
+	return all
+
 func draw(c:CanvasItem,view:Rect2) -> void:
 	for chunk in chunks:
 		if view.intersects(chunk.rect):

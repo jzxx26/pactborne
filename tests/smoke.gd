@@ -2,6 +2,8 @@ extends SceneTree
 const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
+const Rig = preload("res://scripts/sprite_rig.gd")
+const BattleArt = preload("res://scripts/battle_art.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 var failures: int = 0
 
@@ -223,7 +225,6 @@ func run_tests() -> void:
 	var valid_atlases=true
 	for i in range(12):
 		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.PROPS.get_size()).encloses(Woodland.region(i,Woodland.PROP_BOUNDS))
-		valid_atlases = valid_atlases and Rect2(Vector2.ZERO,Woodland.ACTORS.get_size()).encloses(Woodland.region(i,Woodland.ACTOR_BOUNDS))
 	check(valid_atlases and Woodland.TERRAIN.get_size()==Vector2(1254,1254) and Woodland.ARENA.get_size()==Vector2(1672,941),"Woodland textures load and atlas regions remain inside their sources")
 	# Regression for the white source-matte halo reported on Android. The three
 	# foliage cells must keep substantial visible artwork, transparent gutters,
@@ -245,19 +246,10 @@ func run_tests() -> void:
 		clean_trees = clean_trees and solid > 18000 and solid < 80000 and pale < solid*.01
 		clean_trees = clean_trees and prop_image.get_pixel(i*362,0).a < .01
 	check(clean_trees,"Woodland foliage retains its silhouettes without opaque white matte halos")
-	check(Woodland.hero_frame(Vector2.DOWN,false,5.0)==0 and Woodland.hero_frame(Vector2.UP,false,5.0)==3 and Woodland.hero_frame(Vector2.LEFT,false,5.0)==6,"Explorer idle poses follow all four directions")
-	check(Woodland.hero_frame(Vector2.DOWN,true,.16)==1 and Woodland.hero_frame(Vector2.UP,true,.27)==5 and Woodland.hero_frame(Vector2.RIGHT,true,.16)==7,"Directional walk animation selects step frames")
 	check(Woodland.walk_direction(Vector2.RIGHT,Vector2(.69,.72))==Vector2.RIGHT and Woodland.walk_direction(Vector2.DOWN,Vector2(.72,.69))==Vector2.DOWN,"Diagonal joystick jitter does not switch sprite sheets")
 	check(Woodland.walk_direction(Vector2.RIGHT,Vector2(.2,-.9))==Vector2.UP,"Intentional turns change sprite direction")
 	check(is_equal_approx(Woodland.advance_gait(0,141),.5) and is_equal_approx(Woodland.advance_gait(.5,0),.5),"Gait phase is proportional to actual traveled distance")
-	var anchors_ok=true
-	for frame in range(9):
-		var feet=Vector2(100,100)
-		for face in [-1.0,1.0]:
-			var rect=Woodland.hero_rect(frame,feet,face)
-			var anchor=rect.position.x+Woodland.HERO_ANCHOR_X[frame]*Woodland.HERO_SCALE*face
-			anchors_ok=anchors_ok and is_equal_approx(anchor,feet.x) and is_equal_approx(rect.end.y,feet.y)
-	check(anchors_ok,"Left and right walking frames share a stable body and ground anchor")
+	_check_rigs()
 	var quads=world.ground_batches.quad_count
 	var total_meshes=world.ground_batches.chunks.size()
 	var nearby_meshes=world.ground_batches.visible_count(Rect2(600,550,1600,720))
@@ -395,7 +387,7 @@ func run_tests() -> void:
 		await process_frame
 		await process_frame
 		if state=="hub":
-			check(g.ground_layer.visible and g.ground_layer.show_behind_parent and g.ground_layer.position==g.bounds.position-g.world.camera(g.hero,g.bounds.size),"Ground shader layer follows camera world space behind the HUD")
+			check(g.ground_layer.visible and g.ground_layer.show_behind_parent and g.ground_layer.position==g.bounds.position-g.camera_origin(),"Ground shader layer follows camera world space behind the HUD")
 		else:
 			check(not g.ground_layer.visible,"Ground layer hidden outside exploration: "+state)
 		print("Rendered state: ",state)
@@ -441,3 +433,32 @@ func run_tests() -> void:
 	await process_frame
 	print("SMOKE TEST COMPLETE: ",failures," failures")
 	quit(1 if failures else 0)
+
+func _check_rigs() -> void:
+	var sheet=Rect2(Vector2.ZERO,Rig.TEX.get_size())
+	var inside=true
+	for name in Rig.PARTS: inside=inside and sheet.encloses(Rig.PARTS[name][0])
+	check(inside,"Rig parts stay inside their atlas")
+	var frames:Array=[]
+	for i in range(4): frames.append(Rig.front_frame(false,true,(i+.5)*TAU/4.0))
+	check(frames==["down2","down1","down3","down1"] and Rig.front_frame(true,false,3.0)=="up0","Front walk alternates leading legs through a passing pose")
+	check(is_equal_approx(fposmod(12.0*Woodland.STRIDES,1.0),0.0),"Gait clock wraps on a whole stride")
+	var loops=true
+	var first=Rig.walk_pose(0.0,1.0)
+	var last=Rig.walk_pose(TAU,1.0)
+	for key in first: loops=loops and (absf(first[key]-last[key])<.001 if first[key] is float else first[key]==last[key])
+	check(loops,"Side walk cycle loops without a pop")
+	# Animation must observe the duel, never change it.
+	var duel=Duel.new(Progress.new(),"Thornback")
+	duel.player_x=600
+	duel.enemy_x=720
+	duel.attack()
+	duel.step(.1)
+	var before=[duel.hp,duel.enemy_hp,duel.player_x,duel.enemy_x,duel.stamina,duel.swing,duel.warning]
+	for i in range(5): BattleArt.hero_pose(duel,i*.1,0.0)
+	BattleArt.shake(duel)
+	check(before==[duel.hp,duel.enemy_hp,duel.player_x,duel.enemy_x,duel.stamina,duel.swing,duel.warning],"Combat posing leaves the simulation untouched")
+	duel.step(.1)
+	check(BattleArt.shake(duel).length()<=12.0 and BattleArt.hit_stop("strike")>0.0 and BattleArt.hit_stop("dodge")==0.0,"Impact feedback is bounded and limited to contacts")
+	for i in range(3): duel.advance_visuals(.1)
+	check(BattleArt.shake(duel)==Vector2.ZERO,"Camera kick settles within a third of a second")
