@@ -3,6 +3,7 @@ extends RefCounted
 ## only affects presentation. Encounters and pickups are optional interactions.
 const Art = preload("res://scripts/art.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
+const Rig = preload("res://scripts/sprite_rig.gd")
 const Batches = preload("res://scripts/woodland_batches.gd")
 const SIZE = Vector2(3200, 2000)
 const SPAWN = Vector2(655, 780)
@@ -44,9 +45,12 @@ var furnishings: Array[Dictionary] = []
 var undergrowth: Array[Dictionary] = []
 var ground_shadow = Woodland.shadow_texture()
 var prop_shadow = Woodland.prop_shadow_texture()
+var glow = Woodland.glow_texture()
+var origin: Vector2 = Vector2.ZERO
 var ground_batches: Batches
 var shadow_batches: Batches
 var detail_batches: Batches
+var _beast_face: Dictionary = {}
 var depth_layers: Array[Dictionary] = []
 var collision_cache: Array[Rect2] = []
 const CELL_CORNERS = [Vector2.ZERO,Vector2(16,0),Vector2(16,16),Vector2(0,16)]
@@ -57,6 +61,17 @@ const TRAILS = [
 	[Vector2(2180,430),Vector2(2169,612),Vector2(2194,735),Vector2(2180,850),Vector2(2160,1120),Vector2(2198,1350),Vector2(2180,1620)],
 	[Vector2(2180,430),Vector2(2290,393),Vector2(2480,340),Vector2(2600,353),Vector2(2740,350)]
 ]
+# Light sources and flues in source-sprite pixels (see PROP_BOUNDS).
+const HOUSE_LIGHTS = {
+	"arena":[[Vector2(228,226),34.0,"warm"],[Vector2(230,138),26.0,"warm"]],
+	"lab":[[Vector2(196,232),32.0,"warm"],[Vector2(298,170),46.0,"cool"],[Vector2(260,230),30.0,"cool"]],
+	"mentor":[[Vector2(214,228),36.0,"warm"],[Vector2(208,130),26.0,"warm"],[Vector2(313,208),26.0,"warm"]],
+	"heal":[[Vector2(217,230),34.0,"warm"],[Vector2(225,133),22.0,"warm"],[Vector2(327,215),26.0,"warm"]]
+}
+const CHIMNEYS = {"arena":Vector2(132,42),"lab":Vector2(260,42),"mentor":Vector2(111,46),"heal":Vector2(103,52)}
+const HOUSE_INDEX = {"arena":4,"lab":5,"mentor":6,"heal":7}
+const HERO_SCALE = .36
+const HOUSE_HEIGHT = 185.0
 const PATH_WIDTHS = [68.0,48.0,48.0,45.0,40.0]
 
 
@@ -298,6 +313,10 @@ func encounter_position(obj: Dictionary) -> Vector2:
 	if obj.id=="sentinel": return obj.at
 	return obj.at+Vector2(sin(clock*.57+obj.at.x)*36,cos(clock*.41+obj.at.y)*25)
 
+func encounter_velocity(obj:Dictionary) -> Vector2:
+	if obj.id=="sentinel": return Vector2.ZERO
+	return Vector2(cos(clock*.57+obj.at.x)*20.5,-sin(clock*.41+obj.at.y)*10.25)
+
 func encounter_available(id: String) -> bool:
 	return clock >= float(defeated.get(id,0.0))
 
@@ -358,15 +377,55 @@ func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
 	var faded=hero.y<p.y and hero.y>p.y-h and absf(hero.x-p.x)<h*.33
 	var tint=ambient_tint(p)
 	tint.a=.60 if faded else 1.0
+	# Shear about the roots: crowns lean with slow gusts, trunks stay planted.
+	var gust=.6+.4*sin(clock*.5+p.x*.0021)
+	var sway=gust*(.017*sin(clock*1.25+p.x*.013+p.y*.007)+.006*sin(clock*3.1+p.x*.05))
+	if index!=2: sway*=.72
+	c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(sway,1),origin-Vector2(sway*p.y,0)))
 	Woodland.prop(c,index,p,h,tint)
+	c.draw_set_transform(origin)
 
 func _house(c:CanvasItem,site:Dictionary,hero:Vector2) -> void:
-	var index = {"arena":4,"lab":5,"mentor":6,"heal":7}[site.id]
+	var index:int=HOUSE_INDEX[site.id]
 	var feet: Vector2=site.house+Vector2(93,125)
 	var faded=hero.y<feet.y and hero.y>feet.y-185 and absf(hero.x-feet.x)<90
 	var tint=ambient_tint(feet)
 	tint.a=.65 if faded else 1.0
-	Woodland.prop(c,index,feet,185.0,tint)
+	Woodland.prop(c,index,feet,HOUSE_HEIGHT,tint)
+	for i in range(HOUSE_LIGHTS[site.id].size()):
+		var light=HOUSE_LIGHTS[site.id][i]
+		var flicker=.86+.09*sin(clock*7.3+i*2.0+feet.x)+.05*sin(clock*13.7+i)
+		var warm:bool=light[2]=="warm"
+		if not warm: flicker=.75+.25*sin(clock*1.7+i)
+		var col=Color(1.0,.70,.28,.40*flicker*tint.a) if warm else Color(.35,1.0,.88,.38*flicker*tint.a)
+		Woodland.glow(c,glow,house_point(site,light[0]),Vector2.ONE*light[1]*2.0,col)
+
+func house_point(site:Dictionary,source:Vector2) -> Vector2:
+	var box:Rect2=Woodland.PROP_BOUNDS[HOUSE_INDEX[site.id]]
+	var feet:Vector2=site.house+Vector2(93,125)
+	return feet+(source-Vector2(box.get_center().x,box.end.y))*(HOUSE_HEIGHT/box.size.y)
+
+func _smoke(c:CanvasItem,site:Dictionary) -> void:
+	var flue=house_point(site,CHIMNEYS[site.id])
+	for i in range(8):
+		var u=fposmod(clock*.13+i/8.0+site.at.x*.001,1.0)
+		var drift=Vector2(34.0*u*u+sin(clock*.9+u*7.0)*5.0*u,-86.0*u)
+		var fade=smoothstep(0.0,.12,u)*(1.0-u)
+		Woodland.glow(c,glow,flue+drift,Vector2.ONE*(13.0+42.0*u),Color(.78,.80,.78,.42*fade))
+
+func _fountain(c:CanvasItem,p:Vector2) -> void:
+	Woodland.prop(c,9,p,87,ambient_tint(p))
+	var basin=p+Vector2(0,-36)
+	for i in range(3):
+		var u=fposmod(clock*.55+i/3.0,1.0)
+		c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.32),origin+basin))
+		c.draw_arc(Vector2.ZERO,8.0+30.0*u,0,TAU,24,Color(.75,.97,1.0,.42*(1.0-u)),1.6,true)
+	c.draw_set_transform(origin)
+	for i in range(14):
+		var u=fposmod(clock*1.1+i*.618,1.0)
+		var side=-1.0 if i%2 else 1.0
+		var spread=3.0+fposmod(i*5.3,13.0)
+		c.draw_circle(p+Vector2(side*(spread+7.0*u),-68.0-9.0*sin(u*PI)+32.0*u*u),1.1,Color(.85,1.0,1.0,.75*(1.0-u*.6)))
 
 func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 	var p:Vector2=item.at
@@ -374,7 +433,7 @@ func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 		"tree": _tree(c,p,item.variant,hero)
 		"house": _house(c,item.site,hero)
 		"stone": Woodland.prop(c,3,p,34.0,ambient_tint(p))
-		"fountain": Woodland.prop(c,9,p,87,ambient_tint(p))
+		"fountain": _fountain(c,p)
 		"ruins": Woodland.prop(c,8,p,176,ambient_tint(p))
 
 func _house_marker(c: CanvasItem,site: Dictionary,hero:Vector2) -> void:
@@ -410,49 +469,77 @@ func _pickup(c:CanvasItem,obj:Dictionary,t:float) -> void:
 	# Keep the faint interaction glint so items remain distinguishable from scenery.
 	c.draw_circle(p+Vector2(0,-22-pulse*4),2.2,Color("#e8ce85"))
 
-func _beast(c:CanvasItem,obj:Dictionary,t:float) -> void:
+func _beast(c:CanvasItem,obj:Dictionary,hero:Vector2) -> void:
 	var p:Vector2=encounter_position(obj)
 	var boss=obj.kind=="Ember Sentinel"
-	var h=140.0 if boss else 67.0
-	var tint=Color.WHITE if boss else (Color("#e3a66b") if obj.kind=="Cinderback" else Color("#b5c6a2"))
-	Woodland.actor(c,11,p+Vector2(0,sin(t*3.5+p.x)*1.5),h,tint*actor_tint(p))
-	c.draw_circle(p-Vector2(0,h+8),4,Color("#efb079"))
+	var ahead=encounter_velocity(obj)
+	var face=signf(ahead.x) if absf(ahead.x)>2.0 else _beast_face.get(obj.id,-1.0)
+	# Notice an approaching player instead of patrolling obliviously.
+	var alert=hero.distance_to(p)<190.0
+	if alert and absf(hero.x-p.x)>14.0: face=signf(hero.x-p.x)
+	_beast_face[obj.id]=face
+	var pose=Rig.beast_idle(clock,p.x*.01) if boss or alert else Rig.beast_walk(clock*3.6+obj.at.x,clampf(ahead.length()/18.0,.2,.75))
+	if alert: pose.head-=.10
+	var size=.56 if boss else .285
+	var eye=Rig.beast(c,{"Cinderback":"cinderback","Ember Sentinel":"sentinel"}.get(obj.kind,"thornback"),p,size,face,pose,clock,actor_tint(p),Transform2D(0.0,origin))
+	var ember=Color(1,.62,.25) if obj.kind!="Thornback" else Color(.80,1.0,.45)
+	Woodland.glow(c,glow,eye,Vector2.ONE*(46.0 if boss else 22.0),Color(ember,.42+.16*sin(clock*3.0+p.x)))
+	if boss:
+		for i in range(10):
+			var u=fposmod(clock*.4+i*.137,1.0)
+			c.draw_circle(p+Vector2(sin(i*7.3+clock)*62,-18-u*120),.8+1.6*(1-u),Color(1,.6,.25,(1-u)*.75))
+	if alert:
+		var mark=p-Vector2(0,(150.0 if boss else 82.0)+2.0*sin(clock*5.0))
+		Art.poly(c,[mark+Vector2(-5,-14),mark+Vector2(5,-14),mark+Vector2(2,1),mark+Vector2(-2,1)],Color("#ffc46b"))
+		c.draw_circle(mark+Vector2(0,6),2.4,Color("#ffc46b"))
 
 func _ambient_motes(c:CanvasItem,view:Rect2,t:float) -> void:
-	for x in range(floori(view.position.x/160),ceili(view.end.x/160)):
-		for y in range(floori(view.position.y/180),ceili(view.end.y/180)):
+	for x in range(floori(view.position.x/150),ceili(view.end.x/150)):
+		for y in range(floori(view.position.y/150),ceili(view.end.y/150)):
 			var seed_value=x*37+y*79
-			if posmod(seed_value,3)!=0: continue
-			var p=Vector2(x*160+80+sin(t*.35+seed_value)*26,y*180+100+sin(t*.48+seed_value*.27)*23)
-			if p.x>1235 and p.x<1430: continue
-			var opacity=.09+.13*(.5+.5*sin(t*.67+seed_value))
-			c.draw_circle(p,1.4,Color(.90,.86,.62,opacity))
+			if posmod(seed_value,3)==0: continue
+			var p=Vector2(x*150+75+sin(t*.35+seed_value)*38,y*150+80+sin(t*.48+seed_value*.27)*30)
+			var pulse=maxf(0.0,sin(t*.9+seed_value*1.7))
+			if p.x>1450 and posmod(seed_value,3)==1:
+				Woodland.glow(c,glow,p,Vector2.ONE*17.0,Color(.86,1.0,.45,.36*pulse))
+				c.draw_circle(p,1.3,Color(.97,1.0,.75,.9*pulse))
+			else:
+				c.draw_circle(p,1.2,Color(.95,.92,.72,.10+.16*pulse))
+	# Leaves cross the whole view on the same wind that bends the trees.
+	for i in range(9):
+		var fall=fposmod(t*(.055+i%3*.012)+i*.37,1.0)
+		var q=Vector2(fposmod(i*397.0+t*(26.0+i%4*7.0),4000.0),fposmod(i*613.0,2000.0)+fall*260.0)
+		# Tile across the camera so density is independent of position.
+		q=view.position+Vector2(fposmod(q.x-view.position.x,view.size.x),fposmod(q.y-view.position.y,view.size.y))
+		var spin=t*2.2+i
+		var a=Vector2.from_angle(spin)*4.0
+		var b=a.orthogonal()*.45*maxf(.3,absf(sin(spin*1.7)))
+		Art.poly(c,[q-a,q+b,q+a,q-b],Color([Color("#c98b45"),Color("#a9a552"),Color("#8f5f36")][i%3],.8*sin(fall*PI)))
+
+func _dust(c:CanvasItem,puffs:Array) -> void:
+	for puff in puffs:
+		var u:float=puff.age/.5
+		Woodland.glow(c,glow,puff.at+Vector2(0,-7.0*u),Vector2(16,10)*(1.0+1.3*u),Color(.80,.74,.58,.42*(1.0-u)))
 
 func _bridge(c:CanvasItem) -> void:
-	# Stone deck with a distinct raised edge and shadow across the water.
-	var deck=Rect2(1228,772,214,157)
-	Woodland.shadow(c,ground_shadow,Vector2(1338,920),Vector2(230,42),.48)
-	c.draw_rect(Rect2(deck.position+Vector2(0,11),deck.size),Color("#343c36"))
-	Woodland.terrain(c,2,Rect2(deck.position.x,deck.position.y,107,157),Color("#b9b5a3"))
-	Woodland.terrain(c,2,Rect2(deck.position.x+107,deck.position.y,107,157),Color("#c4beaa"))
-	for y in [deck.position.y,deck.end.y-14]:
-		c.draw_rect(Rect2(deck.position.x,y+5,deck.size.x,13),Color("#3e433b"))
-		Woodland.terrain(c,2,Rect2(deck.position.x,y,deck.size.x,9),Color("#d2c8ae"))
-		Art.line(c,Vector2(deck.position.x,y+9),Vector2(deck.end.x,y+9),Color("#696653"),2)
-	for x in [deck.position.x+8,deck.end.x-8]:
-		for y in [deck.position.y+5,deck.end.y-4]:
-			Woodland.prop(c,3,Vector2(x,y),27.0,Color("#b7b19a"))
+	# Soft water shadow, then the plank deck over the unchanged crossing.
+	Woodland.shadow(c,ground_shadow,Vector2(1333,944),Vector2(250,64),.9)
+	c.draw_rect(Rect2(1262,906,142,24),Color(.02,.05,.06,.55))
+	var src:Rect2=Rig.PARTS.bridge[0]
+	c.draw_texture_rect_region(Rig.TEX,Rect2(1214,752,238,192),src,Color(.74,.74,.68))
 
 func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2,actors:Dictionary) -> void:
 	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
-	c.draw_set_transform(bounds.position-cam)
+	origin=bounds.position-cam
+	c.draw_set_transform(origin)
 	var view=Rect2(cam,bounds.size)
 	ground_batches.draw(c,view)
 	if visible.intersects(Rect2(1190,750,285,220)):
 		_bridge(c)
 
 	shadow_batches.draw(c,view)
-	detail_batches.draw(c,view)
+	for site in SITES:
+		if visible.has_point(site.at): Woodland.glow(c,glow,site.at-Vector2(0,14),Vector2(170,82),Color(1.0,.70,.34,.17+.02*sin(clock*7.3)))
 	if stage<4 and visible.has_point(Vector2(2740,350)):
 		for i in range(8):
 			c.draw_arc(Vector2(2740,350),132,i*TAU/8.0,i*TAU/8.0+.45,14,Color(.63,.5,.29,.23),2,true)
@@ -470,17 +557,29 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 			"beast":
 				var boss=item.obj.kind=="Ember Sentinel"
 				Woodland.shadow(c,ground_shadow,item.at+Vector2(4,-2),Vector2(108,29) if boss else Vector2(60,21),.65)
+	_dust(c,actors.get("dust",[]))
 	# One Y-sorted stream, including player, companion, creatures and props.
 	for item in depth_layers:
 		match item.kind:
-			"hero": Woodland.hero(c,item.at,actors.direction,actors.moving,actors.walk_time,actor_tint(item.at))
-			"companion": Woodland.companion(c,item.at,actors.fire,actors.facing,t,actor_tint(item.at))
-			"beast": _beast(c,item.obj,t)
+			"hero": _hero(c,item.at,actors,t)
+			"companion": Rig.snake(c,item.at+Vector2(0,4),.27 if actors.fire else .24,actors.facing,actors.fire,t,2.0 if actors.moving else 1.0,0.0,actor_tint(item.at),Transform2D(0.0,origin))
+			"beast": _beast(c,item.obj,hero)
 			_: _furnish(c,item,hero)
+	for site in SITES:
+		if visible.has_point(site.at): _smoke(c,site)
 	_ambient_motes(c,view,t)
 	for site in SITES:
 		if visible.has_point(site.at): _house_marker(c,site,hero)
 	c.draw_set_transform(Vector2.ZERO)
+
+func _hero(c:CanvasItem,p:Vector2,actors:Dictionary,t:float) -> void:
+	var phase=Woodland.gait_phase(actors.walk_time)
+	var parent=Transform2D(0.0,origin)
+	if absf(actors.direction.x)>absf(actors.direction.y):
+		var pose=Rig.walk_pose(phase,t) if actors.moving else Rig.idle_pose(t)
+		Rig.hero(c,p,HERO_SCALE,signf(actors.direction.x),pose,t,actor_tint(p),parent)
+	else:
+		Rig.hero_front(c,p,HERO_SCALE,actors.direction.y<0,actors.moving,phase,t,actor_tint(p),parent)
 
 func _prepare_depth(visible:Rect2,stage:int,hero:Vector2,companion:Vector2) -> void:
 	depth_layers.clear()
@@ -488,7 +587,7 @@ func _prepare_depth(visible:Rect2,stage:int,hero:Vector2,companion:Vector2) -> v
 		if visible.has_point(item.at): depth_layers.append(item)
 	for obj in ENCOUNTERS:
 		var p=encounter_position(obj)
-		if visible.has_point(p) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
+		if visible.grow(-120).has_point(p) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
 			depth_layers.append({"kind":"beast","at":p,"obj":obj})
 	if visible.has_point(hero): depth_layers.append({"kind":"hero","at":hero})
 	if visible.has_point(companion): depth_layers.append({"kind":"companion","at":companion})

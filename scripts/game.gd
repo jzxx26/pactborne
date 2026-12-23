@@ -6,6 +6,8 @@ const Progress = preload("res://scripts/progress.gd")
 const Duel = preload("res://scripts/duel.gd")
 const Ground = preload("res://scripts/woodland_ground.gd")
 const World = preload("res://scripts/world.gd")
+const Flora = preload("res://scripts/woodland_flora.gd")
+const Rig = preload("res://scripts/sprite_rig.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const JOY_RADIUS = 76.0
 const GOLD = Color("#deb879")
@@ -27,6 +29,13 @@ var dialogue_index: int = 0
 var elapsed: float = 0
 var world = World.new()
 var ground_layer: Ground
+var flora_layer: Flora
+# Presentation only: the camera eases behind the hero and leads its movement.
+var view_focus: Vector2 = World.SPAWN
+var dust: Array[Dictionary] = []
+var hit_pause: float = 0.0
+var fight_zoom: float = 1.0
+var vignette = Woodland.vignette_texture()
 var hero: Vector2 = World.SPAWN
 var companion_pos: Vector2 = World.SPAWN + Vector2(-36,20)
 var active_encounter: String = ""
@@ -163,19 +172,24 @@ func fit_caption(value:String,width:float,max_size:int) -> int:
 	return size
 
 func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Painted sprites are always minified here; mipmaps stop them shimmering.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# The dev APK targets sustainable 60 Hz on mobile instead of burning
 	# resources trying to redraw the whole HUD at a 120 Hz display rate.
 	if OS.has_feature("mobile"): Engine.max_fps=60
 	ground_layer=Ground.new()
 	add_child(ground_layer)
 	ground_layer.hide()
+	flora_layer=Flora.new()
+	add_child(flora_layer)
+	flora_layer.hide()
 	create_name_editor()
 	update_layout()
 	model.load_save()
 	if not model.location.is_empty():
 		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
 	companion_pos = hero + Vector2(-36,20)
+	settle_view()
 	set_process(true)
 	queue_redraw()
 
@@ -190,11 +204,19 @@ func _process(delta: float) -> void:
 		if joy_value.length() > .08: axis = joy_value
 		advance_explorer(axis,delta)
 	elif mode == "fight" and duel != null:
+		fight_zoom=lerpf(fight_zoom,fight_zoom_goal(),1.0-exp(-3.0*minf(delta,.15)))
 		duel.guard = Input.is_physical_key_pressed(KEY_SPACE) or _held("guard")
 		var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
 		if absf(joy_value.x)>.08: axis = joy_value.x
-		duel.move_axis(axis, minf(delta,.065))
-		duel.step(minf(delta,.065))
+		if hit_pause>0.0:
+			hit_pause-=delta
+		else:
+			var newest=duel.effects.back() if not duel.effects.is_empty() else null
+			duel.move_axis(axis, minf(delta,.065))
+			duel.step(minf(delta,.065))
+			if not duel.effects.is_empty() and duel.effects.back()!=newest:
+				for event in duel.effects:
+					if event.age==0.0: hit_pause=maxf(hit_pause,BattleArt.hit_stop(event.kind))
 		if duel.result != 0:
 			finish_duel(duel.result == 1)
 	elif mode=="heal" and not treatment_kind.is_empty():
@@ -218,10 +240,27 @@ func advance_explorer(axis:Vector2,delta:float) -> void:
 		if absf(world_direction.x)>.1: player_face=world_direction.x
 	var distance=previous.distance_to(hero)
 	world_moving=distance>.01
-	if world_moving: walk_time=Woodland.advance_gait(walk_time,distance)
+	if world_moving:
+		var step=floori(walk_time*Woodland.STRIDES*2.0)
+		walk_time=Woodland.advance_gait(walk_time,distance)
+		if floori(walk_time*Woodland.STRIDES*2.0)!=step: dust.append({"at":hero-world_direction*6.0,"age":0.0})
+	for i in range(dust.size()-1,-1,-1):
+		dust[i].age+=delta
+		if dust[i].age>=.5: dust.remove_at(i)
+	var lead=hero+(axis.limit_length(1.0)*58.0 if world_moving else Vector2.ZERO)
+	view_focus=hero if view_focus.distance_to(hero)>420.0 else view_focus.lerp(lead,1.0-exp(-4.5*minf(delta,.15)))
 	var follow=hero+Vector2(-player_face*38,19)
 	# Exponential smoothing is independent of render frame rate.
 	companion_pos=companion_pos.lerp(follow,1.0-exp(-5.0*minf(delta,.15)))
+
+func fight_zoom_goal() -> float:
+	return clampf(960.0/(absf(duel.visual_player_x()-duel.enemy_x)+520.0),1.0,1.42)
+
+func settle_view() -> void:
+	view_focus=hero
+
+func camera_origin() -> Vector2:
+	return world.camera(view_focus,bounds.size)
 
 func update_layout() -> void:
 	var size = get_viewport_rect().size
@@ -494,6 +533,8 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	duel = Duel.new(model,kind)
 	if model.count_item(selected_core)==0: cycle_core()
 	result_elapsed=0.0
+	fight_zoom=1.0
+	hit_pause=0.0
 	mode = "fight"
 	holds.clear()
 	mouse_hold = ""
@@ -566,6 +607,7 @@ func heading(kicker: String, title: String, sub: String) -> void:
 
 func _draw() -> void:
 	if ground_layer!=null: ground_layer.visible=mode=="hub"
+	if flora_layer!=null: flora_layer.visible=mode=="hub"
 	hits.clear()
 	match mode:
 		"title": draw_title()
@@ -579,13 +621,26 @@ func _draw() -> void:
 		panel(Rect2(250,645,780,55),Color("#14242b"),GOLD)
 		ct(Vector2(640,679),toast,20)
 
+func backdrop(dim:float) -> void:
+	Woodland.arena(self,bounds,elapsed)
+	if dim>0.0: draw_rect(bounds,Color(.02,.045,.065,dim))
+
+func moon_shadow(at:Vector2,wide:float) -> void:
+	Woodland.shadow(self,world.ground_shadow,at+Vector2(0,2),Vector2(wide,wide*.20),1.1)
+
 func draw_title() -> void:
-	Art.sky(self,elapsed,false,bounds)
-	draw_rect(Rect2(bounds.position,Vector2(650-bounds.position.x,bounds.size.y)),Color(0.026,0.058,0.075,.83))
-	for i in range(3):
-		draw_arc(Vector2(950,356),205+i*13,0,TAU,120,Color(0.84,0.70,0.44,.19-i*.04),1.4,true)
-	Art.serpent(self,Vector2(945,416),4.15,elapsed*.24,false)
-	Art.fighter(self,Vector2(690,571),1,elapsed,0,false,0,1.30)
+	backdrop(0.0)
+	# Feathered scrim keeps the lettering readable without a hard-edged slab.
+	var top=bounds.position.y
+	var ink=Color(.02,.045,.065,.90)
+	for span in [[bounds.position.x,340.0,ink,ink],[340.0,820.0,ink,Color(ink,0.0)]]:
+		draw_polygon(PackedVector2Array([Vector2(span[0],top),Vector2(span[1],top),Vector2(span[1],bounds.end.y),Vector2(span[0],bounds.end.y)]),PackedColorArray([span[2],span[3],span[3],span[2]]))
+	moon_shadow(Vector2(900,556),190)
+	moon_shadow(Vector2(1172,574),190)
+	Rig.snake(self,Vector2(1172,580),.80,-1,model.fire,elapsed,1.0,0.0,BattleArt.MOON)
+	Rig.hero(self,Vector2(900,556),1.20,1,Rig.idle_pose(elapsed),elapsed,BattleArt.MOON)
+	Woodland.arena_mist(self,world.glow,bounds,elapsed)
+	draw_texture_rect(vignette,bounds,false)
 	tx(Vector2(62,92),"A STORY OF SOULS AND ASCENSION",17,GOLD)
 	tx(Vector2(55,197),"PACTBORNE",70)
 	tx(Vector2(62,246),"N I N E F O L D   A S C E N S I O N",21,GOLD)
@@ -596,11 +651,10 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.3.2",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.4.0",16,DIM)
 
 func draw_naming() -> void:
-	Art.sky(self,elapsed,false,bounds)
-	draw_rect(bounds,Color(.025,.05,.07,.54))
+	backdrop(.40)
 	var is_player=mode=="name_player"
 	var layout=name_layout
 	if layout.is_empty(): layout=naming_layout_for(bounds)
@@ -616,28 +670,46 @@ func draw_naming() -> void:
 		var origin=Vector2(center,artwork_y)
 		draw_arc(origin+Vector2(0,-102),128,0,TAU,64,Color(.84,.70,.44,.28),2,true)
 		if is_player:
-			Art.fighter(self,origin,1,elapsed,0,false,0,1.48)
+			Rig.hero_front(self,origin,.95,false,false,0.0,elapsed)
 		else:
-			Art.serpent(self,origin+Vector2(-18,-42),2.75,elapsed,false)
+			Rig.snake(self,origin+Vector2(0,-46),1.0,1,false,elapsed)
 
 func draw_intro() -> void:
-	Art.sky(self,elapsed,false,bounds)
-	Art.fighter(self,Vector2(958,515),-1,elapsed,0,false,0,1.8)
-	if dialogue_index == 0:
-		for x in [710,850,1010,1130]:
-			Art.building(self,Vector2(x,345),90,100,Color("#41706e"))
-	elif dialogue_index == 1:
-		Art.tree(self,Vector2(1130,550),2.1)
-		Art.serpent(self,Vector2(1090,508),1.35,elapsed*.3,false,-1)
-		Art.serpent(self,Vector2(813,526),.53,elapsed*.2,false,1)
-		draw_circle(Vector2(846,520),5,Color("#b6d489"))
-	elif dialogue_index == 2:
-		draw_circle(Vector2(780,450),55,Color("#25434a"))
-		draw_arc(Vector2(780,450),48,0,TAU,40,GOLD,2,true)
-		Art.serpent(self,Vector2(780,468),1.0,elapsed,false)
-	else:
-		Art.serpent(self,Vector2(800,510),1.7,elapsed,false)
-		draw_arc(Vector2(820,449),130,0,TAU,75,Color("#ca995d"),2,true)
+	backdrop(.12)
+	match dialogue_index:
+		0:
+			for i in range(4): Woodland.prop(self,[7,5,4,6][i],Vector2([760,905,1060,1215][i],[520,536,528,540][i]),[190.0,215.0,205.0,220.0][i],Color(.70,.78,.92))
+			for i in range(4): Woodland.glow(self,world.glow,Vector2([774,908,1070,1220][i],[486,498,492,500][i]),Vector2(130,110),Color(1,.70,.30,.26+.05*sin(elapsed*6.0+i)))
+			moon_shadow(Vector2(930,604),120)
+			Rig.hero_front(self,Vector2(930,604),.62,true,false,0.0,elapsed,BattleArt.MOON)
+		1:
+			moon_shadow(Vector2(1170,556),310)
+			Rig.snake(self,Vector2(1170,558),1.35,-1,false,elapsed*.8,1.0,0.0,Color(.80,.90,1.0))
+			moon_shadow(Vector2(945,594),110)
+			Rig.snake(self,Vector2(945,598),.44,-1,false,elapsed,1.0,0.0,Color(1.1,1.12,1.1))
+			Woodland.prop(self,10,Vector2(842,602),46.0,Color(1.1,1.2,.95))
+			Woodland.glow(self,world.glow,Vector2(842,582),Vector2(120,90),Color(.70,1.0,.55,.30+.08*sin(elapsed*2.0)))
+			moon_shadow(Vector2(722,580),110)
+			Rig.hero(self,Vector2(722,578),.72,1,Rig.idle_pose(elapsed),elapsed,BattleArt.MOON)
+		2:
+			var egg=Vector2(960,560)
+			Woodland.glow(self,world.glow,egg-Vector2(0,40),Vector2(420,330),Color(1,.80,.45,.30+.05*sin(elapsed*2.0)))
+			moon_shadow(egg,190)
+			for i in range(5):
+				var shard=Vector2.from_angle(PI+.35+i*.62)*Vector2(62,20)+egg
+				Art.poly(self,[shard+Vector2(-15,4),shard+Vector2(-6,-19-i%2*9),shard+Vector2(6,-7),shard+Vector2(15,-15),shard+Vector2(12,6)],[Color("#d9cfb0"),Color("#b9ad8b")][i%2])
+			Rig.snake(self,egg+Vector2(0,6),.70,1,false,elapsed)
+			moon_shadow(Vector2(1165,568),150)
+			Rig.hero(self,Vector2(1165,566),.95,-1,Rig.idle_pose(elapsed),elapsed,BattleArt.MOON)
+		_:
+			for i in range(3): draw_arc(Vector2(975,440),150+i*9+sin(elapsed*1.6+i)*4,0,TAU,90,Color(1,.80,.48,.40-i*.11),2.5-i*.6,true)
+			Woodland.glow(self,world.glow,Vector2(975,440),Vector2(420,420),Color(1,.76,.42,.20))
+			moon_shadow(Vector2(900,566),150)
+			moon_shadow(Vector2(1060,568),150)
+			Rig.hero(self,Vector2(900,564),.95,1,Rig.idle_pose(elapsed),elapsed)
+			Rig.snake(self,Vector2(1065,572),.66,-1,false,elapsed)
+	Woodland.arena_mist(self,world.glow,bounds,elapsed)
+	draw_texture_rect(vignette,bounds,false)
 	panel(Rect2(30,90,620,517),Color(0.06,0.12,0.15,.95),Color("#637c72"))
 	tx(Vector2(62,136),"PROLOGUE     %02d / %02d" % [dialogue_index+1,INTRO.size()],17,GOLD)
 	tx(Vector2(62,207),INTRO[dialogue_index][0],39)
@@ -672,18 +744,23 @@ func draw_minimap() -> void:
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
 
 func draw_hub() -> void:
-	var cam=world.camera(hero,bounds.size)
+	var cam=camera_origin()
+	flora_layer.place(cam,bounds,world.detail_batches)
 	ground_layer.place(cam,bounds,World.SIZE)
-	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face})
+	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face,"dust":dust})
+	draw_texture_rect(vignette,bounds,false)
 	# Compact HUD leaves the scenery unobstructed.
 	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
 	tx(bounds.position+Vector2(36,44),"BRACKENREACH" if hero.x<1260 else "THE WILDS",20,GOLD)
 	tx(bounds.position+Vector2(36,69),"HP %d / %d" % [model.hp,model.max_hp()],18)
-	Art.bar(self,Rect2(bounds.position+Vector2(36,78),Vector2(170,12)),float(model.hp)/model.max_hp(),MINT)
+	Art.bar(self,Rect2(bounds.position+Vector2(36,78),Vector2(170,12)),float(model.hp)/model.max_hp(),MINT if model.hp*4>model.max_hp() else RED.lerp(Color("#ffb09a"),.5+.5*sin(elapsed*5.0)))
 	tx(bounds.position+Vector2(221,69),"%d cores  ·  %d coins" % [model.cores,model.coins],18,GOLD)
-	panel(Rect2(420,18,590,78),Color(.035,.09,.10,.91),Color("#58756b"),9)
-	tx(Vector2(439,42),"CURRENT OBJECTIVE",15,GOLD)
-	text_wrap(Vector2(439,68),objective(),550,20,TEXT,25)
+	# Size the banner to its text so it covers as little scenery as possible.
+	var goal=objective()
+	var goal_w=minf(ThemeDB.fallback_font.get_string_size(goal,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x,550.0)+36.0
+	panel(Rect2(640-goal_w*.5,bounds.position.y+18,goal_w,62),Color(.035,.09,.10,.80),Color(.35,.46,.42,.7),9)
+	ct(Vector2(640,bounds.position.y+39),"OBJECTIVE",13,GOLD)
+	ct(Vector2(640,bounds.position.y+66),goal,fit_caption(goal,550,19),TEXT)
 	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
 	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
 	draw_minimap()
@@ -698,15 +775,13 @@ func draw_hub() -> void:
 		var label = "Collect" if item.type=="pickup" else ("Challenge" if item.type=="encounter" else "Enter")
 		ct(Vector2(640,598),item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find."),18,DIM)
 		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),label+"  [E]","interact",true)
-	else:
-		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),"Interact  [E]","interact",false,false)
-	tx(Vector2(bounds.position.x+38,bounds.end.y-27),"Drag to move",17,TEXT)
+	if model.training==0: tx(Vector2(bounds.position.x+72,bounds.end.y-22),"Drag to move",17,TEXT)
 	if hero.x<1200 and not model.fire and model.count_item("core_ember")<2 and model.training>0:
 		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
 		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
 
 func draw_facility() -> void:
-	Art.sky(self,elapsed,true,bounds)
+	backdrop(.10)
 	draw_rect(Rect2(bounds.position.x,88,bounds.size.x,bounds.end.y-88),Color(0.025,0.06,0.09,.67))
 	panel(Rect2(40,117,785,561),Color(.064,.126,.15,.96),Color("#60766d"))
 	panel(Rect2(851,117,389,561),Color(.07,.133,.16,.96),Color("#60766d"))
@@ -715,14 +790,16 @@ func draw_facility() -> void:
 			heading("BRACKENREACH / FACILITY", "Training arena", "Practice before risking your life.")
 			tx(Vector2(74,177),"Sparring challenge",35)
 			text_wrap(Vector2(74,225),"A training construct teaches distance, attack timing, and defense. Victory earns bond resonance and coins. Your real health is protected.",700,24,DIM,34)
-			Art.fighter(self,Vector2(284,530),1,elapsed,.1,false,0,1.5)
-			Art.enemy(self,Vector2(584,530),-1,elapsed,false,0,0,true)
+			Rig.hero(self,Vector2(290,560),.86,1,BattleArt.stance(elapsed),elapsed)
+			Rig.beast(self,"construct",Vector2(575,560),.78,-1,Rig.beast_idle(elapsed),elapsed)
 			button(Rect2(74,594,714,60),"Begin sparring","train",true)
 		"mentor":
 			heading("BRACKENREACH / FACILITY","Master Ivara","The blade is an extension of intent.")
 			tx(Vector2(74,174),"Counter technique",35)
 			text_wrap(Vector2(74,224),"A trained summoner can punish an attack by guarding just before impact. Holding guard drains stamina. Heavy attacks break guards; evade those.",700,24,DIM,34)
-			Art.fighter(self,Vector2(410,510),1,elapsed,0,true,0,1.85)
+			var lesson=BattleArt.stance(elapsed)
+			lesson.merge({"near":-.50,"near_knee":.62,"far":.55,"far_knee":.55,"arm":.62,"fore":-.35,"blade":-1.62,"off_arm":.75,"off_fore":-.45},true)
+			Rig.hero(self,Vector2(410,570),1.0,1,lesson,elapsed)
 			button(Rect2(74,594,714,60),"Technique mastered" if model.counter else "Learn counter  ·  1 arena win","learn",true,model.training>=1 and not model.counter)
 		"lab":
 			heading("BRACKENREACH / FACILITY","Research laboratory","Affinity development")
@@ -793,7 +870,7 @@ func draw_facility() -> void:
 
 func draw_stats() -> void:
 	tx(Vector2(879,163),model.display_player(),fit_caption(model.display_player(),330,23),GOLD)
-	Art.serpent(self,Vector2(1035,255),1.6,elapsed,model.fire)
+	Rig.snake(self,Vector2(1045,266),.62 if model.fire else .78,1,model.fire,elapsed)
 	ct(Vector2(1045,308),model.display_beast(),fit_caption(model.display_beast(),335,29))
 	ct(Vector2(1045,340),"Rank %s   •   %s" % ["E" if model.fire else "F","Fire" if model.fire else "Dormant"],19,DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
@@ -804,7 +881,7 @@ func draw_stats() -> void:
 		tx(Vector2(1212-w,403+39*i),row[1],20,TEXT)
 
 func draw_awakening() -> void:
-	Art.sky(self,elapsed,false,bounds)
+	backdrop(.45)
 	var p = Vector2(640,318)
 	for i in range(7):
 		draw_arc(p,70+i*23,elapsed*.6+i,elapsed*.6+i+TAU*.85,80,Color(1,.56,.23,.4-i*.035),3,true)
@@ -812,15 +889,40 @@ func draw_awakening() -> void:
 		var a = i*2.39996+elapsed*.7
 		var r = 50+fposmod(i*39.0+elapsed*38,150)
 		draw_circle(p+Vector2(cos(a),sin(a))*r,2.5,Color(1,.5+(i%3)*.15,.22,.55))
-	Art.serpent(self,p+Vector2(-50,36),3.1,elapsed,true)
+	Woodland.glow(self,world.glow,p,Vector2(560,460),Color(1,.48,.16,.42))
+	Rig.snake(self,p+Vector2(0,98),1.35,1,true,elapsed,1.0,.12+.12*sin(elapsed*1.3))
 	ct(Vector2(640,75),"AFFINITY AWAKENED",20,GOLD)
 	ct(Vector2(640,519),"Fire",57)
 	ct(Vector2(640,561),"Mastery 1  •  Ember command unlocked",23,TEXT)
 	button(Rect2(453,620,374,60),"Return to Brackenreach","return",true)
 
+func draw_battlefield() -> void:
+	var kick=BattleArt.shake(duel)
+	# Zoom about the fighters: closer when they trade blows, wide at range.
+	# Scaling about a point inside the view always keeps the painting covered.
+	var pivot=Vector2((duel.visual_player_x()+duel.enemy_x)*.5,566)
+	BattleArt.frame=Transform2D(0.0,pivot+kick)*Transform2D(Vector2(fight_zoom,0),Vector2(0,fight_zoom),Vector2.ZERO)*Transform2D(0.0,-pivot)
+	draw_set_transform_matrix(BattleArt.frame)
+	# Overscan hides the picture edge while the camera kicks.
+	Woodland.arena(self,bounds.grow(14),elapsed)
+	var p = Vector2(duel.visual_player_x(),548)
+	var e = Vector2(duel.enemy_x,548)
+	var f = duel.direction()
+	BattleArt.warning_ground(self,duel)
+	moon_shadow(p,105)
+	moon_shadow(e,235 if round_kind=="Ember Sentinel" else 170)
+	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
+	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
+	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
+	BattleArt.fire_stream(self,mouth,duel)
+	BattleArt.effects(self,duel)
+	Woodland.arena_mist(self,world.glow,bounds.grow(14),elapsed)
+	draw_set_transform(Vector2.ZERO)
+	draw_texture_rect(vignette,bounds,false)
+
 func draw_fight() -> void:
 	if duel == null: return
-	Woodland.arena(self,bounds,elapsed)
+	draw_battlefield()
 	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,100-bounds.position.y)),Color(0.04,0.1,0.13,.93))
 	tx(Vector2(28,29),model.display_player(),fit_caption(model.display_player(),400,20),GOLD)
 	tx(Vector2(28,55),"%d / %d HP" % [maxi(0,int(duel.hp)),int(duel.max_hp)],21)
@@ -832,17 +934,6 @@ func draw_fight() -> void:
 	ct(Vector2(640,67),"FIELD COMBAT" if round_kind!="Training" else "PRACTICE",15,DIM)
 	tx(Vector2(841,55),"Opponent  %d / %d" % [maxi(0,int(duel.enemy_hp)),int(duel.enemy_max)],22)
 	Art.bar(self,Rect2(841,66,411,19),duel.enemy_hp/duel.enemy_max,RED)
-	var p = Vector2(duel.visual_player_x(),548)
-	var e = Vector2(duel.enemy_x,548)
-	var f = duel.direction()
-	BattleArt.warning_ground(self,duel)
-	draw_circle(p+Vector2(0,4),33,Color(0,0,0,.24))
-	draw_circle(e+Vector2(0,4),50,Color(0,0,0,.24))
-	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
-	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
-	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
-	BattleArt.fire_stream(self,mouth,duel)
-	BattleArt.effects(self,duel)
 	if duel.notice_time > 0:
 		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)

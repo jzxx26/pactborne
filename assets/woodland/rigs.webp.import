@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dl6ktv7ukqhex"
-path="res://.godot/imported/actors.webp-9f315ac38f5c674a4aad91162338aa35.ctex"
+uid="uid://bcox0v7ypp2x7"
+path="res://.godot/imported/rigs.webp-de628ca12a118c50929e0c13990e0a44.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/woodland/actors.webp"
-dest_files=["res://.godot/imported/actors.webp-9f315ac38f5c674a4aad91162338aa35.ctex"]
+source_file="res://assets/woodland/rigs.webp"
+dest_files=["res://.godot/imported/rigs.webp-de628ca12a118c50929e0c13990e0a44.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
