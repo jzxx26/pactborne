@@ -257,14 +257,18 @@ func run_tests() -> void:
 	for chunk in world.ground_batches.chunks:
 		mesh_quads+=chunk.mesh.surface_get_array_len(0)/4
 	check(mesh_quads==quads and quads>1000 and total_meshes<25 and nearby_meshes<=12,"All ground quads are cached in a small number of visible atlas meshes")
-	check(world.shadow_batches.quad_count==2*world.furnishings.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Directional and contact shadows plus undergrowth are cached once")
+	# Things standing in the river, or on the bridge, cast no ground shadow.
+	var wet=["bridge_front","river_rock","reeds"]
+	var grounded=world.furnishings.filter(func(item): return not item.kind in wet)
+	check(world.furnishings.all(func(item): return not item.kind in wet or world.prop_shadow_layers(item).is_empty()),"River props skip ground shadows")
+	check(world.shadow_batches.quad_count==2*grounded.size() and world.detail_batches.quad_count>=world.undergrowth.size(),"Directional and contact shadows plus undergrowth are cached once")
 	# The overlapping projected shadows from v0.3.1 looked like floating
 	# sprites. Ensure each foundation/root contact is below its actual sprite
 	# and the low-alpha falloff stays close to the base, not down the path.
 	var close_shadows=true
 	var foundation_shapes=true
 	var subtle_shadows=true
-	for item in world.furnishings:
+	for item in grounded:
 		var layers=world.prop_shadow_layers(item)
 		close_shadows=close_shadows and layers.size()==2
 		for layer in layers:
@@ -327,6 +331,22 @@ func run_tests() -> void:
 	var crossing=Vector2(1190,850)
 	for i in range(18): crossing=world.move(crossing,Vector2(18,0))
 	check(crossing.x>1410,"Bridge is walkable")
+	var lanes=true
+	for y in [World.BRIDGE_FAR+1,World.BRIDGE_NEAR-1]:
+		var lane=Vector2(1200,y)
+		for i in range(18): lane=world.move(lane,Vector2(18,0))
+		lanes=lanes and lane.x>1410
+	check(lanes and world.move(Vector2(1333,850),Vector2(0,60)).y<=World.BRIDGE_NEAR and world.move(Vector2(1333,850),Vector2(0,-60)).y>=World.BRIDGE_FAR,"Railings match the walkable width of the bridge")
+	check(world.bridge_rise(Vector2(1333,850))>9.0 and world.bridge_rise(Vector2(1230,850))==0.0 and world.bridge_rise(Vector2(1333,400))==0.0,"Deck rise only applies on the bridge")
+	check(world.on_bridge(Vector2(1333,915)).y<World.BRIDGE_NEAR and world.on_bridge(Vector2(700,915)).y==915,"Companion stays between the railings while crossing")
+	var spaced=true
+	for i in range(world.trees.size()):
+		for j in range(i): spaced=spaced and world.trees[i].distance_to(world.trees[j])>70.0
+	check(spaced and world.trees.size()>60,"Trees stay plentiful without merging into each other")
+	var rocks_match=true
+	var shader_code:String=load("res://shaders/woodland_ground.gdshader").code
+	for rock in World.RIVER_ROCKS: rocks_match=rocks_match and shader_code.contains("vec3(%.1f, %.1f, %.1f)"%[rock.x,rock.y,rock.z])
+	check(rocks_match,"River boulders and their shader foam share coordinates")
 	var pickup=World.PICKUPS[0]
 	check(world.near(pickup.at,{},1).type=="pickup","Forest item can be approached and interacted with")
 	check(world.near(pickup.at,{pickup.id:true},1).is_empty(),"Collected pickups disappear")

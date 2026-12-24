@@ -25,5 +25,8 @@ const PARTS = {
 	"construct":[Rect2(628,522,304,256),Vector2(0,0)],
 	"snake":[Rect2(940,522,215,99),Vector2(78,121)],
 	"hydra":[Rect2(4,786,255,146),Vector2(41,79)],
-	"bridge":[Rect2(267,786,460,392),Vector2(0,0)],
+	"bridge":[Rect2(267,786,504,468),Vector2(0,0)],
+	"bridge_front":[Rect2(4,1262,504,468),Vector2(0,0)],
+	"reeds":[Rect2(516,1262,102,132),Vector2(0,0)],
+	"russet":[Rect2(626,1262,312,336),Vector2(0,0)],
 }

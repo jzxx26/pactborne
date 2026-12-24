@@ -21,19 +21,64 @@ vec3 atlas_tile(vec2 p, vec2 cell) {
 	return texture(terrain_atlas, uv).rgb;
 }
 
-// Flow must never reverse/mirror at a tile boundary. Crossfade into a
-// half-shifted sample near the repeat seam instead.
-vec3 river_tile(vec2 p) {
-	float phase = fract(p.y);
-	vec2 cell = vec2(1.0, 1.0);
-	vec2 first = vec2(clamp(p.x, 0.01, 0.99), phase);
-	vec2 second = vec2(first.x, fract(phase + 0.5));
-	// Explicit gradients: fract() would otherwise pick a tiny mip at the wrap.
-	vec2 dx = dFdx(p) * 0.488;
-	vec2 dy = dFdy(p) * 0.488;
-	vec3 a = textureGrad(terrain_atlas, (cell + mix(vec2(0.012), vec2(0.988), first)) * 0.5, dx, dy).rgb;
-	vec3 b = textureGrad(terrain_atlas, (cell + mix(vec2(0.012), vec2(0.988), second)) * 0.5, dx, dy).rgb;
-	return mix(b, a, smoothstep(0.035, 0.19, min(phase, 1.0 - phase)));
+// --- River: stepped pixel-art water, matching the sprites' chunky pixels ---
+const float ART_PIXEL = 2.0;
+// Boulders in the stream (x, y, radius); mirrored in scripts/world.gd.
+const vec3 ROCKS[6] = { vec3(1306.0, 214.0, 15.0), vec3(1362.0, 468.0, 18.0), vec3(1300.0, 640.0, 13.0),
+	vec3(1352.0, 1120.0, 17.0), vec3(1303.0, 1408.0, 15.0), vec3(1366.0, 1716.0, 16.0) };
+
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+		mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec3 river(vec2 p, float depth, float bend) {
+	// Two layers at different constant speeds; stretched along the current.
+	float t = mod(TIME, 1200.0);
+	vec2 flow = vec2(p.x - bend, p.y);
+	flow.x += 5.0 * sin(p.y * 0.031 + 0.5 * sin(t * 0.4));
+	float slow = noise(vec2(flow.x / 15.0, (flow.y - t * 26.0) / 58.0));
+	float fast = noise(vec2(flow.x / 8.0 + slow * 1.4, (flow.y - t * 44.0) / 34.0));
+	float tone = depth / 62.0 + (slow - 0.5) * 0.46 + (fast - 0.5) * 0.24;
+	vec3 col = vec3(0.262, 0.412, 0.372);
+	col = mix(col, vec3(0.180, 0.352, 0.362), step(0.17, tone));
+	col = mix(col, vec3(0.128, 0.290, 0.330), step(0.40, tone));
+	col = mix(col, vec3(0.092, 0.232, 0.288), step(0.68, tone));
+	col = mix(col, vec3(0.070, 0.190, 0.252), step(0.96, tone));
+	// Riverbed pebbles show through the shallows.
+	float bed = hash(floor(p / 6.0));
+	col = mix(col, vec3(0.34, 0.40, 0.33), step(0.84, bed) * step(depth, 17.0) * 0.40);
+	// Thin current lines, then rare sun glints on top of them.
+	float ridge = 1.0 - abs(fast * 2.0 - 1.0);
+	float line = step(0.945, ridge) * step(0.46, slow);
+	col = mix(col, vec3(0.300, 0.500, 0.515), line * 0.62);
+	float glint = step(0.988, hash(floor(p / 2.0) + floor(t * 3.0))) * step(0.90, ridge);
+	col = mix(col, vec3(0.80, 0.90, 0.85), glint);
+	// Broken foam hugs the bank and pulses as the current pushes past.
+	float lap = 2.2 + 2.4 * sin(p.y * 0.09 - t * 1.5) + 4.0 * (noise(vec2(p.y / 11.0 - t * 1.1, bend)) - 0.5);
+	float foam = step(depth, lap) * step(0.0, depth);
+	for (int i = 0; i < 6; i++) {
+		vec2 d = p - ROCKS[i].xy;
+		if (abs(d.x) > 60.0 || d.y < -40.0 || d.y > 110.0) continue;
+		float r = ROCKS[i].z;
+		// Collar of foam at the waterline and a widening V downstream.
+		float ring = length(d * vec2(1.0, 1.7)) - r * 1.25;
+		foam = max(foam, step(abs(ring - 1.5 - fast * 2.5), 1.7));
+		float down = d.y - 2.0;
+		// Eddies curl inward behind the stone and shred as they drift away.
+		float wake = abs(abs(d.x + 6.0 * sin(d.y * 0.07 - t * 1.3)) - r * exp(-down / 46.0) - (fast - 0.5) * 9.0);
+		foam = max(foam, step(wake, 2.2) * step(0.0, down) * step(down / 74.0 + 0.12, noise(vec2(p.x / 6.0, (p.y - t * 38.0) / 13.0))));
+	}
+	return mix(col, vec3(0.66, 0.79, 0.74), foam * 0.78);
 }
 
 void fragment() {
@@ -53,24 +98,24 @@ void fragment() {
 	grass *= 1.03 + 0.17 * shade;
 
 	// Gentle meanders stay in the existing broad river collision corridor.
-	float left = river_edges.x + 9.0 * sin(p.y * 0.009) + 3.0 * sin(p.y * 0.045);
-	float right = river_edges.y + 9.0 * sin(p.y * 0.008 + 0.7) + 3.0 * sin(p.y * 0.039);
-	float signed_depth = min(p.x - left, right - p.x);
-	float shore = 1.0 - smoothstep(0.0, 34.0, abs(signed_depth));
-	grass = mix(grass, mix(vec3(0.31, 0.29, 0.19), vec3(0.24, 0.30, 0.22), lush), shore * 0.67);
-
-	if (signed_depth > -5.0) {
-		float water_alpha = smoothstep(-4.0, 5.0, signed_depth);
-		float deep = smoothstep(7.0, 45.0, signed_depth);
-		vec2 current_uv = vec2((p.x - river_edges.x + 7.0 * sin(p.y * 0.023 + TIME * 0.9)) / 211.0 + 0.14,
-			(p.y - TIME * 17.0) / 327.0);
-		vec3 water_tex = river_tile(current_uv);
-		vec3 water_base = mix(vec3(0.29, 0.43, 0.37), vec3(0.10, 0.25, 0.30), deep);
-		vec3 water = mix(water_base, water_tex, mix(0.30, 0.73, deep));
-		float foam = (1.0 - smoothstep(1.0, 6.0, abs(signed_depth - 6.0))) *
-			(0.35 + 0.65 * smoothstep(0.25, 0.85, sin(p.y * 0.13 - TIME * 1.4)));
-		water = mix(water, vec3(0.55, 0.69, 0.62), foam * 0.20);
-		grass = mix(grass, water, water_alpha);
+	if (abs(p.x - 1332.0) < 130.0) {
+		vec2 q = (floor(p / ART_PIXEL) + 0.5) * ART_PIXEL;
+		float left = river_edges.x + 9.0 * sin(q.y * 0.009) + 3.0 * sin(q.y * 0.045) + 2.5 * sin(q.y * 0.13);
+		float right = river_edges.y + 9.0 * sin(q.y * 0.008 + 0.7) + 3.0 * sin(q.y * 0.039) + 2.5 * sin(q.y * 0.117 + 2.0);
+		float depth = min(q.x - left, right - q.x);
+		float grit = hash(q);
+		float ragged = noise(q / 9.0) * 11.0 + noise(q / 3.5) * 4.0;
+		// Trampled grass, a torn turf edge, exposed earth, then wet mud.
+		grass *= mix(1.0, 0.86, smoothstep(-52.0, -16.0, depth));
+		float lip = depth + 11.0 + ragged;
+		vec3 earth = mix(vec3(0.345, 0.270, 0.180), vec3(0.262, 0.205, 0.142), step(-6.5, depth));
+		earth *= 0.88 + 0.24 * step(0.55, noise(q / 5.0)) + 0.10 * (grit - 0.5);
+		float pebble = step(0.86, hash(floor(q / 5.0) + 7.0)) * step(0.25, grit);
+		earth = mix(earth, vec3(0.43, 0.405, 0.36), pebble * 0.75);
+		earth = mix(earth, vec3(0.118, 0.115, 0.090), step(-2.5, depth));
+		vec3 turf = grass * mix(1.0, 0.52, step(-2.6, lip));
+		grass = mix(turf, earth, step(0.0, lip));
+		if (depth > 0.0) grass = river(q, depth, 0.5 * (left + right));
 	}
 	// Slow cloud shadows tie the whole district to one sky.
 	vec2 sky = p * 0.0016 + vec2(TIME * 0.011, TIME * 0.006);
