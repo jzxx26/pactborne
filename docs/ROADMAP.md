@@ -29,7 +29,8 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v0.4.1: pixel-art river, arched footbridge with railings, bending and better-spaced trees.
 - [x] v0.4.1 phone check: 60 FPS in the Wilds (one device), visuals approved. Joystick too close to the corner; combat and interaction buttons needed work.
 - [x] v0.5.0: floating joystick, thumb-arc combat buttons with buffered taps, hold to retreat, walk-over pickups, tap-to-interact.
-- [ ] Playtest v0.5.0 touch controls on phones: reach, stick feel, accidental presses, hit-stop feel.
+- [x] v0.5.0 phone check: controls much better. Guard and Ember swapped on request.
+- [ ] Replace the placeholder combat button icons with better art.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.

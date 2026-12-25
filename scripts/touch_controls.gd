@@ -47,9 +47,9 @@ static func cluster(safe:Rect2) -> Dictionary:
 	return {
 		"interact":[hub+Vector2(-14,-14),70.0],
 		"strike":[hub,68.0],
-		"guard":[hub+Vector2(-154,18),50.0],
+		"command":[hub+Vector2(-154,18),50.0],
 		"evade":[hub+Vector2(-120,-98),50.0],
-		"command":[hub+Vector2(-6,-156),50.0],
+		"guard":[hub+Vector2(-6,-156),50.0],
 		"heal_core":[hub+Vector2(10,-268),42.0]
 	}
 
