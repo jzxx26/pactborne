@@ -226,6 +226,33 @@ func test_prologue_play(g) -> void:
 	check(g.mode=="hub" and not g.model.in_prologue(),"Life goes on with a small flame")
 	g.set_process(true)
 
+func test_finale(g) -> void:
+	g.model=Progress.new()
+	g.model.set_name("player","Jason");g.model.set_name("beast","Vesper")
+	g.model.mastery=60;g.model.stage=3;g.model.played=0.0
+	g.set_process(false)
+	g.start_duel("Ember Sentinel","sentinel")
+	g.duel.enemy_hp=0;g.duel.result=1;g.finish_duel(true)
+	check(g.is_finale() and g.model.stage==4 and g.model.count_item("core_ember")==3,"Beating the Sentinel starts the finale and pays its reward")
+	for at in [.1,1.0,1.8,1.95,3.0,4.5]:
+		g.result_elapsed=at;g.queue_redraw();await process_frame
+	check(g.hits.is_empty(),"The finale cannot be left by accident")
+	g.result_elapsed=1.0;g.hurry_finale();g._process(.02)
+	check(g.result_elapsed>=g.FINALE_CARD,"A tap skips ahead to the chapter card")
+	g.result_elapsed=g.FINALE_CARD+3.0;g.queue_redraw();await process_frame
+	check(g.hits.size()==1 and g.hits[0].action=="return","The chapter card leads back to town")
+	g.dispatch("return")
+	var cores=g.model.count_item("core_ember");var wins=g.model.victories
+	g.mode="terminal";g.dispatch("replay_finale")
+	check(g.is_finale(),"The finale can be watched again")
+	g.result_elapsed=9.0;g.dispatch("return")
+	check(g.mode=="hub" and g.model.count_item("core_ember")==cores and g.model.victories==wins,"Watching again gives nothing")
+	g.model.stage=3;g.mode="terminal";g.dispatch("replay_finale")
+	check(g.mode=="terminal","The finale stays hidden until it is earned")
+	g.model.played=3725.0
+	check(Progress.from_code(g.model.to_code()).play_time()=="1 h 02 min" and Progress.new().play_time().is_empty(),"Play time is saved, and unknown for older journeys")
+	g.set_process(true)
+
 func run_tests() -> void:
 	test_prologue_rules()
 	test_tempo()
@@ -579,6 +606,7 @@ func run_tests() -> void:
 	g.confirm_name()
 	check(g.mode=="intro" and g.dialogue_index==3 and g.model.beast_name=="Vesper","Beast name leads to pact scene")
 	await test_prologue_play(g)
+	await test_finale(g)
 	g.model=economy
 	g.mode="heal"
 	economy.hp=50

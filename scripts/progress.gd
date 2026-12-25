@@ -39,6 +39,13 @@ var location: Dictionary = {}
 # Where the prologue stands. Journeys saved before it existed are past it.
 var prologue: String = Quests.COMPLETE
 var marks: Dictionary = {}
+# Seconds played, or -1 for journeys begun before this was counted.
+var played: float = -1.0
+
+func play_time() -> String:
+	if played<0: return ""
+	var minutes=int(played/60.0)
+	return "%d min" % minutes if minutes<60 else "%d h %02d min" % [minutes/60,minutes%60]
 
 func in_prologue() -> bool:
 	return prologue!=Quests.COMPLETE
@@ -146,7 +153,7 @@ func save(path: String = SAVE_PATH) -> bool:
 	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true)}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played}
 
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
@@ -217,6 +224,8 @@ func restore_snapshot(data) -> bool:
 		add_item("core_legacy",maxi(0,int(data.get("cores",0))))
 		if not data.has("affinity_mastery") and data.get("fire",false)==true:
 			mastery=maxi(1,int(data.get("mastery",1)))
+	var seconds=data.get("played",-1.0)
+	played=maxf(-1.0,float(seconds)) if seconds is float or seconds is int else -1.0
 	# An unknown step must never lock a journey: treat it as finished.
 	prologue=str(data.get("prologue",Quests.COMPLETE))
 	if Quests.find(prologue).is_empty(): prologue=Quests.COMPLETE
