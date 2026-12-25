@@ -398,7 +398,7 @@ func run_tests() -> void:
 	g.dispatch("return")
 	check(g.treatment_kind.is_empty() and economy.coins==20 and economy.hp==50,"Cancelled treatment consumes nothing")
 	g.model=p
-	for state in ["title","intro","hub","arena","mentor","lab","heal","terminal","inventory","forge","awakening","fight","result"]:
+	for state in ["title","intro","hub","arena","mentor","lab","heal","terminal","inventory","guide","forge","awakening","fight","result"]:
 		g.mode=state
 		if state in ["fight","result"]:
 			g.duel=Duel.new(p,"Ember Sentinel")
@@ -630,6 +630,14 @@ func _check_v1_safety(g) -> void:
 	pupil.mastery=20
 	var capped:String=pupil.reward("Thornback",true,80,4)
 	check(idle.contains("hit with Ember") and trained.contains("+6 (11/100)") and capped.contains("cap of 20") and capped.contains("1 Fire core.") and pupil.mastery==20,"Victory explains why Fire mastery did or did not grow")
+
+	var honest=true
+	for foe in World.ENCOUNTERS:
+		var hunter=Progress.new()
+		hunter.reward(foe.kind,true,80,0)
+		var fire_drop:bool=hunter.count_item("core_ember")>0
+		honest=honest and foe.desc.contains("Fire core")==fire_drop and foe.desc.contains("Earth core")!=fire_drop
+	check(honest,"Creature descriptions name the core they really drop")
 
 	var prefs="user://smoke_settings.json"
 	var a=Settings.new()

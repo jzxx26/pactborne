@@ -100,5 +100,6 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - `settings.gd` stores device preferences in their own file, separate from the campaign save. The settings screen draws the live controls as a preview.
 - Beginning a new journey asks first. The old save is copied to `pactborne_save_previous.json` when the new one is first written; `swap_previous()` exchanges the two. Only one backup is kept.
 - Save codes (`to_code()`/`from_code()`) are compressed snapshots passed through the same validation as a save file. They are not tamper-proof.
+- Core colours (`FIRE_DOT`, `EARTH_DOT`) are shared by the minimap, its key and the Field guide in the terminal. Add an entry to all three with each new affinity.
 - Android Back closes the current screen, and quits only from the title.
 - `tools/build_ui_icons.py` and `tools/build_app_icon.py` regenerate `assets/ui/`. See [RELEASE.md](RELEASE.md) for signing.

@@ -12,6 +12,9 @@ const Woodland = preload("res://scripts/woodland_art.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const FIGHT_LIFT = 46.0
 const Settings = preload("res://scripts/settings.gd")
+# One colour per core, shared by the minimap, its key and the guide.
+const FIRE_DOT = Color("#ffb35e")
+const EARTH_DOT = Color("#dc786e")
 const GOLD = Color("#deb879")
 const TEXT = Color("#f0e8d5")
 const MINT = Color("#99c9b0")
@@ -354,7 +357,7 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if mode == "hub": dispatch("title")
 				elif mode in ["settings","confirm_new"]: dispatch("back_title")
-				elif mode in ["arena","lab","mentor","heal","terminal","inventory","forge","result"]: dispatch("return")
+				elif mode in ["arena","lab","mentor","heal","terminal","inventory","guide","forge","result"]: dispatch("return")
 
 func update_joy(pos: Vector2) -> void:
 	joy_knob = joy_base+(pos-joy_base).limit_length(stick_radius())
@@ -540,14 +543,18 @@ func objective() -> String:
 	if not model.fire and model.count_item("core_ember")<2:
 		if model.count_item("core_legacy")>0: return "Calibrate your legacy cores at the research lab."
 		return "Collect 2 Fire cores. Hunt Cinderback in the east."
-	if not model.studied and not model.fire: return "Analyze an ember core in the lab."
+	if not model.studied and not model.fire: return "Analyze a Fire core in the lab."
 	if not model.fire:
 		if model.stage<3: return "Win a field hunt before awakening."
 		return "Awaken Fire at the research station."
 	if model.mastery < 10: return "Practice Fire in training or hunts (mastery 10)."
 	if model.stage < 4: return "Challenge the Ember Sentinel."
 	if model.ember_complete(): return "Ember Sentinel defeated. Fire fully mastered!"
-	if model.mastery>=model.fire_cap: return "Research Fire breakthrough (%d Fire cores)." % model.breakthrough_cost()
+	if model.mastery>=model.fire_cap:
+		var need:int=model.breakthrough_cost()
+		var have:int=model.count_item("core_ember")
+		if have<need: return "Fire capped at %d. Hunt Cinderback for Fire cores (%d/%d)." % [model.fire_cap,have,need]
+		return "Raise your Fire cap at the research lab (%d Fire core%s)." % [need,"" if need==1 else "s"]
 	return "Train Fire to mastery %d, then research a breakthrough." % model.fire_cap if model.fire_cap<100 else "Train Fire to mastery 100."
 
 func begin_new_journey() -> void:
@@ -598,7 +605,7 @@ func go_back() -> void:
 		"hub": dispatch("title")
 		"fight": notify("Hold the retreat button to leave a fight.")
 		"name_player","name_beast": dispatch("cancel_name")
-		"result","awakening","arena","mentor","lab","heal","terminal","inventory","forge": dispatch("return")
+		"result","awakening","arena","mentor","lab","heal","terminal","inventory","guide","forge": dispatch("return")
 
 func dispatch(action: String) -> void:
 	match action:
@@ -658,7 +665,7 @@ func dispatch(action: String) -> void:
 				previous_available = Progress.has_previous()
 		"return":
 			treatment_kind=""
-			mode = "terminal" if mode=="inventory" else ("lab" if mode=="forge" else "hub")
+			mode = "terminal" if mode in ["inventory","guide"] else ("lab" if mode=="forge" else "hub")
 			holds.clear()
 			mouse_hold = ""
 			reset_joy()
@@ -670,6 +677,8 @@ func dispatch(action: String) -> void:
 				mode = "terminal"
 		"inventory":
 			if mode=="terminal": mode="inventory"
+		"guide":
+			if mode=="terminal": mode="guide"
 		"forge":
 			if mode=="lab": mode="forge"
 		"train":
@@ -990,9 +999,19 @@ func draw_minimap() -> void:
 		draw_rect(Rect2(map.position+site.at*scale_vec-Vector2(3,3),Vector2(6,6)),GOLD)
 	for obj in World.ENCOUNTERS:
 		if world.encounter_available(obj.id) and not (obj.id=="sentinel" and model.stage>=4):
-			draw_circle(map.position+world.encounter_position(obj)*scale_vec,3.5 if obj.kind=="Cinderback" else 2.5,Color("#ffb35e") if obj.kind=="Cinderback" else RED)
+			var spot=map.position+world.encounter_position(obj)*scale_vec
+			var fiery:bool=obj.kind!="Thornback"
+			draw_circle(spot,4.0 if fiery else 3.0,FIRE_DOT if fiery else EARTH_DOT)
+			if obj.id=="sentinel": draw_arc(spot,7.0,0,TAU,24,FIRE_DOT,1.6,true)
 	draw_circle(map.position+hero*scale_vec,5,Color("#fff2c5"))
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
+	# Key: what each creature dot drops.
+	var key=Rect2(r.position.x,r.end.y+5,r.size.x,26)
+	panel(key,Color(.035,.09,.10,.86),Color(.45,.52,.46,.6),7)
+	for i in range(2):
+		var at=Vector2(key.position.x+15+i*106,key.get_center().y)
+		draw_circle(at,4.0,[FIRE_DOT,EARTH_DOT][i])
+		tx(at+Vector2(10,5),["Fire cores","Earth cores"][i],14,TEXT)
 
 func draw_hub() -> void:
 	var cam=camera_origin()
@@ -1017,7 +1036,7 @@ func draw_hub() -> void:
 	draw_minimap()
 	if settings.show_fps:
 		var fps=Engine.get_frames_per_second()
-		tx(Vector2(bounds.end.x-83,bounds.position.y+252),"%d FPS" % fps,15,MINT if fps>=50 else GOLD)
+		tx(Vector2(bounds.end.x-83,bounds.position.y+284),"%d FPS" % fps,15,MINT if fps>=50 else GOLD)
 	draw_joystick()
 	var item=near_site()
 	if not item.is_empty():
@@ -1096,6 +1115,24 @@ func draw_facility() -> void:
 				button(Rect2(74,406,714,66),"Standard treatment  ·  8 coins / 6s","standard",false,model.can_treat("standard"))
 				button(Rect2(74,485,714,66),"Herbal treatment  ·  8 coins + 1 herb / 1.5s","herb",true,model.can_treat("herb"))
 				button(Rect2(74,564,714,66),"Charity treatment  ·  free / 10s","charity",false,model.can_treat("charity"))
+		"guide":
+			heading("BRACKENREACH / PERSONAL","Field guide","What the Wilds hold, and how to grow")
+			tx(Vector2(74,162),"CREATURES AND CORES",17,GOLD)
+			var entries=[["thornback",EARTH_DOT,"Thornback","Earth cores. Used for healing now, Earth affinity later."],
+				["cinderback",FIRE_DOT,"Cinderback","Fire cores. Returns about 50 seconds after a win."],
+				["sentinel",FIRE_DOT,"Ember Sentinel","Boss, once only. 3 Fire cores. Needs Fire mastery 10."]]
+			for i in range(entries.size()):
+				var y=202+i*66
+				Rig.beast(self,entries[i][0],Vector2(116,y+34),.24 if i<2 else .28,1,Rig.beast_idle(elapsed,i),elapsed)
+				draw_circle(Vector2(184,y+4),6,entries[i][1])
+				if i==2: draw_arc(Vector2(184,y+4),10,0,TAU,28,FIRE_DOT,2,true)
+				tx(Vector2(204,y+11),entries[i][2],22)
+				tx(Vector2(204,y+36),entries[i][3],17,DIM)
+			Art.line(self,Vector2(74,404),Vector2(788,404),Color("#415b58"),1)
+			tx(Vector2(74,434),"RAISING FIRE MASTERY",17,GOLD)
+			text_wrap(Vector2(74,464),"Hit with Ember in a fight you win: +3 per hit in the Wilds, +2 in training. Mastery stops at each cap (20, 40, 60, 80). Raise it at the Research lab for 1, 2, 3, then 4 Fire cores.",704,19,TEXT,27)
+			tx(Vector2(74,566),"IN A FIGHT",17,GOLD)
+			text_wrap(Vector2(74,596),"Guard just before a normal hit. Evade heavy attacks, which break guards. Heal with Earth cores and save Fire cores: tap the core name beside the heal button to switch.",704,19,TEXT,27)
 		"inventory":
 			heading("BRACKENREACH / PERSONAL","Satchel","Resources and materials")
 			tx(Vector2(74,171),"Cores",32)
@@ -1121,7 +1158,8 @@ func draw_facility() -> void:
 			tx(Vector2(74,496),"Fire mastery cap: %d" % model.fire_cap,20,GOLD)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
 			tx(Vector2(74,576),"Training victories: %d" % model.training,23)
-			button(Rect2(74,594,714,60),"Open satchel  ·  %d cores" % model.cores,"inventory",true)
+			button(Rect2(74,594,350,60),"Satchel  ·  %d cores" % model.cores,"inventory",true)
+			button(Rect2(438,594,350,60),"Field guide","guide")
 	draw_stats()
 
 func draw_stats() -> void:
