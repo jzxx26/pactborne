@@ -15,7 +15,7 @@ const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_s
 # Which song and how much forest each screen wants.
 const SCENES = {"title":"title","confirm_new":"title","settings":"title","controls":"title","intro":"title","name_player":"title","name_beast":"title",
 	"hub":"explore","arena":"explore","lab":"explore","mentor":"explore","heal":"explore","terminal":"explore","inventory":"explore","guide":"explore","forge":"explore",
-	"fight":"battle","result":"","awakening":""}
+	"talk":"explore","fight":"battle","result":"","awakening":""}
 var streams: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
 var loops: Dictionary = {}

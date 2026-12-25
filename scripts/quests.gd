@@ -1,0 +1,210 @@
+extends RefCounted
+## Story definitions: steps, places and dialogue. No scene, UI or save code.
+## Progress owns the state and enforces the order; this file only describes it.
+const COMPLETE = "done"
+# "talk" is the conversation that a step's site or place opens.
+const PROLOGUE = [
+	{"id":"arrive","goal":"Meet Master Ivara at her lodge.","site":"mentor","talk":"arrive"},
+	{"id":"spar","goal":"Win a practice bout at the training arena.","site":"arena"},
+	{"id":"patrol","goal":"Follow the crying beyond the bridge.","place":"hollow"},
+	{"id":"ask","goal":"Ask Maren at the infirmary about the black wound.","site":"heal","talk":"ask"},
+	{"id":"moss","goal":"Gather moonmoss along the town side of the river (%d/3).","place":"moss"},
+	{"id":"poultice","goal":"Bring the moonmoss to the young serpent.","place":"hollow","talk":"poultice"},
+	{"id":"night","goal":"Return to Maren before dark.","site":"heal","talk":"night"},
+	{"id":"stones","goal":"Light the waystones: \"Water wakes, the sun calls, the roots answer.\" (%d/3)","place":"stones"},
+	{"id":"bloom","goal":"Take the Lanternbloom. Stay out of the guardian's sight, or fight it.","place":"bloom","talk":"bloom"},
+	{"id":"brew","goal":"Carry the Lanternbloom to Maren.","site":"heal","talk":"brew"},
+	{"id":"heal","goal":"Bring the medicine to the young serpent.","place":"hollow","talk":"heal"},
+	{"id":"hatch","goal":"Keep the egg warm."},
+	{"id":"assess","goal":"Take your companion to the research lab.","site":"lab","talk":"assess"}
+]
+const HOLLOW = Vector2(1500,1330)
+const GLADE = Vector2(2900,1890)
+const MOSS = [Vector2(1196,470),Vector2(1190,1240),Vector2(1200,1600)]
+# In the order the rhyme gives.
+const STONES = [
+	{"id":"wave","name":"Wave Stone","desc":"Flowing water is carved here.","at":Vector2(1680,700)},
+	{"id":"sun","name":"Sun Stone","desc":"A rising sun is carved here.","at":Vector2(3030,860)},
+	{"id":"root","name":"Root Stone","desc":"Tangled roots are carved here.","at":Vector2(2310,1860)}
+]
+const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
+const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Researcher","mother":"Guardian serpent"}
+
+static func find(id:String) -> Dictionary:
+	for step in PROLOGUE:
+		if step.id==id: return step
+	return {}
+
+static func order(id:String) -> int:
+	for i in range(PROLOGUE.size()):
+		if PROLOGUE[i].id==id: return i
+	return PROLOGUE.size()
+
+static func after(id:String) -> String:
+	var i=order(id)+1
+	return PROLOGUE[i].id if i<PROLOGUE.size() else COMPLETE
+
+static func moss_count(marks:Dictionary) -> int:
+	var n=0
+	for i in range(MOSS.size()):
+		if marks.get("moss%d" % i,false)==true: n+=1
+	return n
+
+static func stones_lit(marks:Dictionary) -> int:
+	return clampi(int(marks.get("stones",0)),0,STONES.size())
+
+static func goal(id:String,marks:Dictionary) -> String:
+	var text:String=find(id).get("goal","")
+	if id=="moss": return text % moss_count(marks)
+	if id=="stones": return text % stones_lit(marks)
+	return text
+
+## Everything the player can use in the world for this step.
+static func places(id:String,marks:Dictionary) -> Array[Dictionary]:
+	var list:Array[Dictionary]=[]
+	match find(id).get("place",""):
+		"hollow":
+			var fight:bool=id=="patrol" and marks.get("guarded",false)!=true
+			list.append({"id":"q_hollow","type":"quest","at":HOLLOW,"name":"A cry for help" if fight else "Young serpent","desc":"A Thornback is circling something small." if fight else "He is watching you.","verb":"Protect" if fight else "Approach","icon":"sword" if fight else "heal"})
+		"moss":
+			for i in range(MOSS.size()):
+				if marks.get("moss%d" % i,false)!=true: list.append({"id":"q_moss%d" % i,"type":"quest","at":MOSS[i],"name":"Moonmoss","desc":"Cool, wet and faintly silver.","verb":"Gather","icon":"pouch"})
+		"stones":
+			for i in range(stones_lit(marks),STONES.size()):
+				var stone=STONES[i]
+				list.append({"id":"q_"+stone.id,"type":"quest","at":stone.at,"name":stone.name,"desc":stone.desc,"verb":"Light","icon":"ember"})
+		"bloom":
+			list.append({"id":"q_bloom","type":"quest","at":GLADE,"name":"Lanternbloom","desc":"It glows like a held breath.","verb":"Take","icon":"pouch"})
+	return list
+
+# --- The guardian of the glade --------------------------------------------
+# It paces and pauses. Its sight reaches ahead, never behind.
+const ELDER_FROM = Vector2(2780,1745)
+const ELDER_TO = Vector2(3080,1745)
+const ELDER_WALK = 5.0
+const ELDER_REST = 2.6
+const SIGHT = 270.0
+const SIGHT_COS = .74
+const NOTICE = .75
+
+static func elder(clock:float) -> Dictionary:
+	var t=fposmod(clock,2.0*(ELDER_WALK+ELDER_REST))
+	var back=t>=ELDER_WALK+ELDER_REST
+	if back: t-=ELDER_WALK+ELDER_REST
+	var u=clampf(t/ELDER_WALK,0.0,1.0)
+	var a=ELDER_TO if back else ELDER_FROM
+	var b=ELDER_FROM if back else ELDER_TO
+	return {"at":a.lerp(b,u),"face":-1.0 if back else 1.0,"walking":u<1.0}
+
+static func sees(watcher:Dictionary,p:Vector2) -> bool:
+	var to=p-watcher.at
+	if to.length()<62.0: return true
+	return to.length()<SIGHT and to.normalized().x*watcher.face>SIGHT_COS
+
+# --- Dialogue ---------------------------------------------------------------
+# [speaker, text]. "" narrates, "you" is the player, "day" is a title card and
+# "choice" offers [label, mark, reply speaker, reply]. Choices change what
+# people remember, never whether the story continues.
+const TALKS = {
+	"arrive":[
+		["ivara","You're {player}? You're late. Or the bell is early. Either way, stand up straight."],
+		["ivara","Everyone in Brackenreach walks with a beast at their side. You have a sword and a borrowed cloak. That's no insult. It's only the place you start from."],
+		["you","How do people usually find a companion?"],
+		["ivara","Most buy an egg. Some catch something small and hope it grows. But in the good bonds, the beast chooses too. Nobody can sell you that."],
+		["ivara","First, learn to stay alive by yourself. Go to the training arena and beat the construct. Guard just before it hits you."]
+	],
+	"sent":[
+		["ivara","Good. You looked before you swung. Most don't."],
+		["ivara","Now something real. The night watch heard crying beyond the bridge. Not a person, they say. Something small."],
+		["ivara","Go and look. If it's dangerous, come back and tell me. If it's hurt, use your own judgment. I'd like to see what that is."]
+	],
+	"cry":[
+		["","A thin, broken sound comes from the hollow. A young serpent lies curled in the leaves, his side torn open. A Thornback is circling him."],
+		["you","Hey! Over here!"]
+	],
+	"found":[
+		["","The Thornback crashes away through the brush. The little serpent tries to crawl under a root, and can't."],
+		["you","You're a long way from anyone, aren't you?"],
+		["choice",[["Kneel and hold out an open hand","open","","He watches your hand for a long time. Then he rests his chin on your fingers. He weighs almost nothing."],["Put the sword down and wait","wait","","You lay your sword in the leaves and sit. Minutes pass. At last he creeps out and curls against your boot."]]],
+		["","The wound is black at the edges, and the scales around it are hot. This is more than a bite."],
+		["you","I know someone who can help. Stay hidden. I'll come back. I promise."]
+	],
+	"ask":[
+		["maren","Boots off my clean floor. Who's bleeding? You? No? Then why do you look like that?"],
+		["you","There's a young serpent in the Wilds. His wound has gone black."],
+		["maren","Black at the edges, hot to the touch? That's thornrot. Thornbacks carry it under their claws. A grown beast shrugs it off. A small one gets about three days."],
+		["maren","I can't cure it. But I can teach you a poultice to slow it. Moonmoss draws the heat out. It grows on our side of the river, where the stones stay wet."],
+		["maren","Three good clumps. And, {player}? Most people who find a hurt beast out there see a core with nobody guarding it. I'm glad you came here instead."]
+	],
+	"poultice":[
+		["","You press the cool moss to the wound. The young serpent shivers, goes still, and breathes out."],
+		["","Then the light changes. Something very large has moved between you and the sun."],
+		["mother","Step away from my son."],
+		["choice",[["\"I'm not here to hurt him.\"","spoke","mother","So every hunter says. But hunters do not bring moss."],["Step back, hands where she can see them","yielded","mother","You give ground without being asked twice. That is rare in your kind."]]],
+		["mother","I hid him here while I searched for a cure. Two days, and I have found nothing that holds the rot. Yet he breathes easier now."],
+		["you","The moss only buys him time. Let me find the cure."],
+		["mother","A promise. I have outlived a great many of those."],
+		["mother","Go, then. I will be here, counting the nights."]
+	],
+	"night":[
+		["maren","You're back, with both arms. How is he?"],
+		["you","Better, for now. I met his mother. She's... large."],
+		["maren","You met the guardian? There are people here who've searched for her all their lives and only found tracks. Sit down before you fall down."],
+		["maren","My teacher kept notebooks on everything that grows out there. I'll go through them tonight. You sleep."],
+		["day","Day 2","It rained before dawn. Maren's lamp never went out."],
+		["maren","Found it. Lanternbloom. It cures thornrot down to the root. My teacher saw it once in her whole life."],
+		["maren","It only opens while the three old waystones in the Wilds are burning. She wrote down how to wake them: \"Water wakes, the sun calls, the roots answer.\""],
+		["you","So the order matters."],
+		["maren","With old things, it always does. And be careful in that glade. She wrote \"it has a guardian\", and underlined it three times."]
+	],
+	"lit":[
+		["","The third stone catches. Off to the east, where the forest is thickest, a pale light climbs between the trees."],
+		["you","The Lanternbloom. And something heavy, walking up and down beside it. If I stay behind it, it might never know I was there."]
+	],
+	"bloom":[
+		["","The flower is warm, like a hand. Its light goes on shining through your fingers."],
+		["you","Hold on, little one. I've got it."]
+	],
+	"brew":[
+		["maren","Is that... Put it on the table. Gently. I've copied her drawing a hundred times, and I had the petals wrong."],
+		["maren","It has to steep until morning. Nothing we do will hurry it, so go and lie down."],
+		["day","Day 3","The medicine cooled at sunrise, the colour of honey."],
+		["maren","All of it, slowly. And tell him he's been a very good patient, for someone I've never met."]
+	],
+	"heal":[
+		["","The young serpent drinks. For a while nothing happens. The whole forest seems to hold still with you."],
+		["","Then the black edge fades to grey, and the grey to new scales. He lifts his head. He slides one wobbling circle around your boots, and then another."],
+		["mother","He is well."],
+		["mother","You said you would come back, and you came back.{memory}"],
+		["mother","I have kept something for a long time. I found it in a chamber beneath the old stones, where no element reaches. No fire, no water, no breath of wind. Only this, waiting."],
+		["you","An egg?"],
+		["mother","I do not know what will come of it. Perhaps nothing remarkable. I have hidden it from those who would want a weapon. You never once asked what my son was worth."],
+		["mother","It is not payment. Refuse it, and I will still be grateful."],
+		["you","I'll look after it. Whatever it turns out to be."]
+	],
+	"assess":[
+		["researcher","Set {beast} on the plate, please. Don't worry. It only hums."],
+		["researcher","Rank F. Perfectly normal for a hatchling. Affinity... hm. One moment."],
+		["researcher","Serpents are Earth. Always. But there's no Earth here. There's nothing here at all. I've run it three times."],
+		["","Someone waiting in line laughs. \"Three days in the woods, for a garden snake?\""],
+		["choice",[["\"{beast} has nothing to prove.\"","proud","researcher","No. I don't believe so either."],["Say nothing, and pick {beast} up","quiet","","{beast} winds twice around your wrist, and holds on."]]],
+		["researcher","The form only has boxes for the elements. I'm going to write \"unclassified\". Not \"none\". There's a difference, and I would like to know what it is."],
+		["researcher","If you ever find a Fire core, bring it to me. I have a theory. It may be a bad one."],
+		["day","The Serpent's Debt","{beast} has no power at all, and you have a great deal to learn. You begin together."]
+	]
+}
+const MEMORIES = {"open":" My son says you held out an empty hand.","wait":" My son says you put down your blade and sat with him."}
+
+static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array:
+	var memory=""
+	for key in MEMORIES:
+		if marks.get(key,false)==true: memory=MEMORIES[key]
+	var words={"player":player,"beast":beast,"memory":memory}
+	return _fill(TALKS.get(id,[]),words)
+
+static func _fill(value,words:Dictionary):
+	if value is String: return value.format(words)
+	var out=[]
+	for entry in value: out.append(_fill(entry,words))
+	return out

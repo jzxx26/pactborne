@@ -4,6 +4,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
+const QuestArt = preload("res://scripts/quest_art.gd")
 const Batches = preload("res://scripts/woodland_batches.gd")
 const SIZE = Vector2(3200, 2000)
 const SPAWN = Vector2(655, 780)
@@ -34,6 +35,8 @@ const PICKUPS = [
 	{"id":"h4","at":Vector2(2440,950),"kind":"herb","name":"Wildleaf herb"},
 	{"id":"t6","at":Vector2(3080,1070),"kind":"twig","name":"Weathered twig"}
 ]
+# Set by the game each frame: step, marks, elder, alert and usable places.
+var quest: Dictionary = {"step":"done","marks":{},"places":[],"elder":{},"alert":0.0,"talk":"","line":0}
 var trees: Array[Vector2] = []
 var stones: Array[Vector2] = []
 var blockers: Array[Rect2] = []
@@ -377,6 +380,9 @@ func near(p: Vector2, inventory: Dictionary, stage: int) -> Dictionary:
 			best = obj.duplicate()
 			best["type"] = "encounter"
 			radius = d
+	# The story wins over whatever else is within reach.
+	for place in quest.places:
+		if p.distance_to(place.at)<96.0: return place
 	return best
 
 func camera(p: Vector2, viewport_size: Vector2 = Vector2(1280,720)) -> Vector2:
@@ -677,6 +683,7 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 			"beast":
 				var boss=item.obj.kind=="Ember Sentinel"
 				Woodland.shadow(c,ground_shadow,item.at+Vector2(4,-2),Vector2(108,29) if boss else Vector2(60,21),.65)
+			"story": QuestArt.shadow(c,self,item)
 	_focus_ring(c,actors.get("focus",{}))
 	_dust(c,actors.get("dust",[]))
 	# One Y-sorted stream, including player, companion, creatures and props.
@@ -685,6 +692,9 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 			"hero": _hero(c,item.at-Vector2(0,bridge_rise(item.at)),actors,t)
 			"companion": Rig.snake(c,item.at+Vector2(0,4-bridge_rise(item.at)),.27 if actors.fire else .24,actors.facing,actors.fire,t,2.0 if actors.moving else 1.0,0.0,actor_tint(item.at),Transform2D(0.0,origin))
 			"beast": _beast(c,item.obj,hero)
+			"story":
+				QuestArt.draw(c,self,item,quest,t)
+				c.draw_set_transform(origin)
 			_: _furnish(c,item,hero)
 	for site in SITES:
 		if visible.has_point(site.at): _smoke(c,site)
@@ -710,6 +720,8 @@ func _prepare_depth(visible:Rect2,stage:int,hero:Vector2,companion:Vector2) -> v
 		var p=encounter_position(obj)
 		if visible.grow(-120).has_point(p) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
 			depth_layers.append({"kind":"beast","at":p,"obj":obj})
+	for item in QuestArt.layers(quest,SITES):
+		if visible.has_point(item.at): depth_layers.append(item)
 	if visible.has_point(hero): depth_layers.append({"kind":"hero","at":hero})
 	companion=on_bridge(companion)
 	if visible.has_point(companion): depth_layers.append({"kind":"companion","at":companion})

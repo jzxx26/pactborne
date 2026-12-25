@@ -12,6 +12,8 @@ const Woodland = preload("res://scripts/woodland_art.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const FIGHT_LIFT = 46.0
 const Sound = preload("res://scripts/sound.gd")
+const Quests = preload("res://scripts/quests.gd")
+const QuestArt = preload("res://scripts/quest_art.gd")
 const Settings = preload("res://scripts/settings.gd")
 # One colour per core, shared by the minimap, its key and the guide.
 const FIRE_DOT = Color("#ffb35e")
@@ -29,7 +31,18 @@ const INTRO = [
 	["The guardian’s gift","The mother serpent entrusts you with an ancient egg found in a chamber without elemental energy. It hatches into a tiny black snake.","Your new companion deserves a name."],
 	["Two souls, one fate","The assessment returns F-rank and Null Affinity. Your companion is an ordinary, powerless snake, but the absence of a natural affinity leaves its potential unknown.","You establish a pact. Together, you will earn every power."]
 ]
+const TALK_SPEED = 62.0
 var model = Progress.new()
+# The conversation on screen, and which one follows the next result.
+var talk_id: String = ""
+var talk_lines: Array = []
+var talk_line: int = 0
+var talk_age: float = 0.0
+var after_result: String = ""
+var elder_alert: float = 0.0
+var dusk: float = 0.0
+# Someone who has finished the rescue before may take the short version.
+var replaying: bool = false
 var settings = Settings.new()
 var sound: Sound
 var previous_available: bool = false
@@ -225,6 +238,8 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	toast_time = maxf(0, toast_time - delta)
 	sound.scene(mode,hero.x,delta)
+	dusk = move_toward(dusk,Quests.DUSK.get(model.prologue,0.0),delta*.5)
+	refresh_quest()
 	if mode == "hub":
 		world.step(delta)
 		var axis = Vector2(_axis("right","left"),_axis("down","up"))
@@ -233,6 +248,10 @@ func _process(delta: float) -> void:
 		joy_age+=delta
 		advance_explorer(axis,delta)
 		collect_nearby()
+		advance_elder(delta)
+	elif mode == "talk":
+		world.step(delta)
+		talk_age += delta
 	elif mode == "fight" and duel != null:
 		fight_zoom=lerpf(fight_zoom,fight_zoom_goal(),1.0-exp(-3.0*minf(delta,.15)))
 		duel.guard = _held("guard")
@@ -289,6 +308,142 @@ func advance_explorer(axis:Vector2,delta:float) -> void:
 	var follow=hero+Vector2(-player_face*38,19)
 	# Exponential smoothing is independent of render frame rate.
 	companion_pos=companion_pos.lerp(follow,1.0-exp(-5.0*minf(delta,.15)))
+
+func refresh_quest() -> void:
+	world.quest = {"step":model.prologue,"marks":model.marks,"places":Quests.places(model.prologue,model.marks),
+		"elder":Quests.elder(world.clock),"alert":elder_alert,"talk":talk_id,"line":talk_line}
+
+## Being seen fills a short alarm; the fight starts when it is full.
+func advance_elder(delta: float) -> void:
+	if model.prologue!="bloom" or model.marks.get("elder",false)==true:
+		elder_alert = 0.0
+		return
+	var seen = Quests.sees(Quests.elder(world.clock),hero)
+	var before = elder_alert
+	elder_alert = clampf(elder_alert+(delta/Quests.NOTICE if seen else -delta/1.6),0.0,1.0)
+	if seen and before<=0.0: sound.play("growl",.8)
+	if elder_alert>=1.0:
+		elder_alert = 0.0
+		notify("The guardian of the glade has seen you!")
+		start_duel("Elder Thornback","q_elder")
+
+func start_talk(id: String) -> void:
+	reset_joy()
+	talk_id = id
+	talk_lines = Quests.talk(id,model.display_player(),model.display_beast(),model.marks)
+	talk_line = 0
+	talk_age = 0.0
+	mode = "talk"
+	refresh_quest()
+
+func talk_text() -> String:
+	var line = talk_lines[talk_line]
+	return "" if line[0]=="choice" else line[2] if line[0]=="day" else line[1]
+
+func talk_next() -> void:
+	if mode!="talk" or talk_lines[talk_line][0]=="choice": return
+	# The first tap finishes the sentence, the second moves on.
+	if talk_age*TALK_SPEED<talk_text().length():
+		talk_age = 999.0
+		return
+	talk_step()
+
+func talk_step() -> void:
+	talk_line += 1
+	talk_age = 0.0
+	if talk_line>=talk_lines.size():
+		talk_line = 0
+		finish_talk()
+	elif talk_lines[talk_line][0]=="day": sound.play("heal",.8,0.0)
+
+func talk_choose(index: int) -> void:
+	if mode!="talk" or talk_lines[talk_line][0]!="choice" or index<0 or index>=talk_lines[talk_line][1].size(): return
+	var pick = talk_lines[talk_line][1][index]
+	model.marks[pick[1]] = true
+	talk_lines[talk_line] = [pick[2],pick[3]]
+	talk_age = 0.0
+
+## Jump past the reading, but never past a decision.
+func talk_skip() -> void:
+	if mode!="talk": return
+	while talk_line<talk_lines.size() and talk_lines[talk_line][0]!="choice": talk_line += 1
+	talk_age = 0.0
+	if talk_line>=talk_lines.size():
+		talk_line = 0
+		finish_talk()
+
+func finish_talk() -> void:
+	var id = talk_id
+	talk_id = ""
+	mode = "hub"
+	match id:
+		"arrive":
+			model.complete("arrive")
+			# Someone who trained before being told to has already passed.
+			if model.complete("spar"):
+				save_game()
+				start_talk("sent")
+				return
+		"cry":
+			save_game()
+			start_duel("Thornback","q_guard")
+			return
+		"found": model.complete("patrol")
+		"heal":
+			model.complete("heal")
+			save_game()
+			resume_hatching()
+			return
+		"assess":
+			model.complete("assess")
+			notify("The prologue is complete. Everything in Brackenreach is open to you.")
+		_: model.complete(id)
+	save_game()
+
+func resume_hatching() -> void:
+	mode = "intro"
+	dialogue_index = 2
+
+func interact_quest(place: Dictionary) -> void:
+	if place.id=="q_hollow":
+		if model.prologue!="patrol": start_talk(Quests.find(model.prologue).talk)
+		elif model.marks.get("guarded",false)==true: start_talk("found")
+		elif model.hp<20: notify("Too injured to help. Visit the infirmary first.")
+		else: start_talk("cry")
+	elif place.id.begins_with("q_moss"):
+		if model.gather_moss(int(place.id.trim_prefix("q_moss"))):
+			sound.play("pickup")
+			if model.complete("moss"): notify("That's enough moonmoss. The young serpent is waiting.")
+			else: notify("Gathered moonmoss (%d/3)." % Quests.moss_count(model.marks))
+			save_game()
+	elif place.id=="q_bloom":
+		if model.take_bloom():
+			sound.play("pickup",.8)
+			save_game()
+			start_talk("bloom")
+	else:
+		if model.light_stone(place.id.trim_prefix("q_")):
+			sound.play("fire_cast",1.25)
+			if model.complete("stones"):
+				save_game()
+				start_talk("lit")
+				return
+			notify("%s wakes, and stays lit." % place.name)
+		else:
+			sound.play("back",.6)
+			notify("%s flickers and goes dark. The order was wrong." % place.name)
+		save_game()
+
+## Where the current step wants the player, or INF when it is a riddle.
+func quest_target() -> Vector2:
+	var step = Quests.find(model.prologue)
+	if step.is_empty() or model.prologue=="stones": return Vector2.INF
+	for site in World.SITES:
+		if site.id==step.get("site",""): return site.at
+	var best = Vector2.INF
+	for place in Quests.places(model.prologue,model.marks):
+		if best==Vector2.INF or hero.distance_to(place.at)<hero.distance_to(best): best = place.at
+	return best
 
 func fight_zoom_goal() -> float:
 	return clampf(960.0/(absf(duel.visual_player_x()-duel.enemy_x)+520.0),1.0,1.42)
@@ -383,6 +538,8 @@ func press_control(code: int) -> void:
 			if action=="interact": dispatch("continue" if model.stage>0 else "new")
 		"intro":
 			if action=="interact": dispatch("next")
+		"talk":
+			if action in ["interact","strike"]: dispatch("talk_next")
 		"result":
 			if action=="interact" and result_elapsed>=.65: dispatch("return")
 		"terminal":
@@ -450,6 +607,9 @@ func _press_at(pos: Vector2, index: int) -> void:
 			else: holds[index] = h.action
 		elif h.action in ["strike","evade","command"]: combat_press(h.action)
 		elif h.enabled: dispatch(h.action)
+		return
+	if mode=="talk":
+		dispatch("talk_next")
 		return
 	if index==-1 and not touch_mode:
 		# A plain click acts on the world; only fingers create a joystick.
@@ -549,7 +709,10 @@ func interact_world() -> void:
 	reset_joy()
 	match site.type:
 		"facility":
-			mode = site.id
+			var step = Quests.find(model.prologue)
+			if step.get("site","")==site.id and step.has("talk"): start_talk(step.talk)
+			else: mode = site.id
+		"quest": interact_quest(site)
 		"pickup":
 			var msg = model.collect(site.id,site.kind)
 			save_game()
@@ -567,6 +730,12 @@ func interact_world() -> void:
 func finish_duel(won: bool) -> void:
 	result_text = model.reward(round_kind,won,int(duel.hp),duel.casts)
 	world.mark_encounter(active_encounter,won)
+	after_result = ""
+	if round_kind=="Training" and won and model.complete("spar"): after_result = "sent"
+	elif active_encounter=="q_guard" and won:
+		model.marks["guarded"] = true
+		after_result = "found"
+	elif active_encounter=="q_elder" and won: model.marks["elder"] = true
 	if not won and round_kind!="Training":
 		hero = World.SITES[3].at+Vector2(0,45)
 		companion_pos = hero+Vector2(-35,15)
@@ -578,6 +747,7 @@ func finish_duel(won: bool) -> void:
 	result_elapsed = 0.0 if duel.hp<=0 or won else .75
 
 func objective() -> String:
+	if model.in_prologue(): return Quests.goal(model.prologue,model.marks)
 	if model.training == 0: return "Win a training bout at the arena."
 	if not model.counter: return "Learn Ivara's counter technique."
 	if not model.fire and model.count_item("core_ember")<2:
@@ -597,7 +767,20 @@ func objective() -> String:
 		return "Raise your Fire cap at the research lab (%d Fire core%s)." % [need,"" if need==1 else "s"]
 	return "Train Fire to mastery %d, then research a breakthrough." % model.fire_cap if model.fire_cap<100 else "Train Fire to mastery 100."
 
+func begin_prologue() -> void:
+	# The old journey stays on disk until this moment, then moves aside.
+	if not Progress.archive(): notify("Could not back up the previous journey.")
+	model.stage = 1
+	model.start_prologue()
+	mode = "hub"
+	save_game()
+	previous_available = Progress.has_previous()
+
 func begin_new_journey() -> void:
+	replaying = Progress.has_previous() or Progress.has_previous(Progress.SAVE_PATH)
+	after_result = ""
+	elder_alert = 0.0
+	dusk = 0.0
 	model = Progress.new()
 	world = World.new()
 	hero = World.SPAWN
@@ -647,6 +830,7 @@ func go_back() -> void:
 		"hub": dispatch("title")
 		"fight": notify("Hold the retreat button to leave a fight." if touch_mode else "Hold %s to retreat." % settings.bindings.label("retreat"))
 		"name_player","name_beast": dispatch("cancel_name")
+		"talk": talk_next()
 		"result","awakening","arena","mentor","lab","heal","terminal","inventory","guide","forge": dispatch("return")
 
 func dispatch(action: String) -> void:
@@ -656,7 +840,7 @@ func dispatch(action: String) -> void:
 		return
 	if action in ["return","back_title","cancel_name","controls_done"]: sound.play("back",1.0,0.0)
 	elif action in ["new_confirmed","continue","train"]: sound.play("confirm",1.0,0.0)
-	elif not action in ["strike","evade","command","retreat","interact","heal_core"]: sound.play("tap",1.0,.02)
+	elif not action in ["strike","evade","command","retreat","interact","heal_core","talk_next"]: sound.play("tap",1.0,.02)
 	match action:
 		"new":
 			if mode=="title" and model.stage>0:
@@ -703,7 +887,8 @@ func dispatch(action: String) -> void:
 					notify("Returned to %s's journey. The other one is kept." % model.display_player())
 				else: notify("Could not switch journeys. Nothing was changed.")
 		"continue":
-			if model.player_name.is_empty() or model.beast_name.is_empty():
+			if model.prologue=="hatch": resume_hatching()
+			elif model.player_name.is_empty() or (model.beast_name.is_empty() and model.has_companion()):
 				name_for_resume=true
 				open_name("player" if model.player_name.is_empty() else "beast")
 			else:
@@ -716,14 +901,33 @@ func dispatch(action: String) -> void:
 				hero=Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
 				companion_pos=hero+Vector2(-36,20)
 			name_for_resume=false
+		"talk_next": talk_next()
+		"talk_skip": talk_skip()
+		"choice_0": talk_choose(0)
+		"choice_1": talk_choose(1)
+		"skip_prologue":
+			if mode=="intro" and dialogue_index==0 and replaying: dialogue_index = 1
 		"next":
+			if mode!="intro": return
+			if dialogue_index==0:
+				begin_prologue()
+				queue_redraw()
+				return
 			dialogue_index += 1
 			if dialogue_index == 3 and model.beast_name.is_empty():
 				open_name("beast")
+			elif dialogue_index >= INTRO.size() and model.in_prologue():
+				model.complete("hatch")
+				dialogue_index = 0
+				companion_pos = hero+Vector2(-36,20)
+				mode = "hub"
+				save_game()
+				notify("%s follows you." % model.display_beast())
 			elif dialogue_index >= INTRO.size():
 				# The old journey stays on disk until this moment, then moves aside.
 				if not Progress.archive(): notify("Could not back up the previous journey.")
 				model.stage = 1
+				dialogue_index = 0
 				mode = "hub"
 				save_game()
 				previous_available = Progress.has_previous()
@@ -733,6 +937,10 @@ func dispatch(action: String) -> void:
 			holds.clear()
 			mouse_hold = ""
 			reset_joy()
+			if mode=="hub" and not after_result.is_empty():
+				var id = after_result
+				after_result = ""
+				start_talk(id)
 		"interact":
 			if mode=="hub": interact_world()
 		"terminal":
@@ -883,8 +1091,8 @@ func heading(kicker: String, title: String, sub: String) -> void:
 	button(Rect2(1083,18,166,52),"Return","return")
 
 func _draw() -> void:
-	if ground_layer!=null: ground_layer.visible=mode=="hub"
-	if flora_layer!=null: flora_layer.visible=mode=="hub"
+	if ground_layer!=null: ground_layer.visible=mode in ["hub","talk"]
+	if flora_layer!=null: flora_layer.visible=mode in ["hub","talk"]
 	hits.clear()
 	match mode:
 		"title": draw_title()
@@ -894,6 +1102,7 @@ func _draw() -> void:
 		"intro": draw_intro()
 		"name_player","name_beast": draw_naming()
 		"hub": draw_hub()
+		"talk": draw_talk()
 		"fight","result": draw_fight()
 		"awakening": draw_awakening()
 		_: draw_facility()
@@ -942,6 +1151,7 @@ func draw_confirm_new() -> void:
 	panel(Rect2(290,176,700,368),SURFACE,GOLD,14)
 	ct(Vector2(640,234),"Start a new journey?",34,GOLD)
 	var who="%s and %s   ·   Fire mastery %d   ·   %d victories" % [model.display_player(),model.display_beast(),model.mastery,model.victories]
+	if not model.has_companion(): who="%s   ·   in the prologue" % model.display_player()
 	ct(Vector2(640,276),who,fit_caption(who,640,20),TEXT)
 	text_wrap(Vector2(338,322),"Your current journey moves to a backup once the new one begins. You can return to it from Settings. Only one backup is kept"+(", and this replaces the older one." if previous_available else "."),604,21,DIM,30)
 	button(Rect2(330,452,300,64),"Keep playing","back_title",true)
@@ -1065,11 +1275,16 @@ func draw_intro() -> void:
 	Woodland.arena_mist(self,world.glow,bounds,elapsed)
 	draw_texture_rect(vignette,bounds,false)
 	panel(Rect2(30,90,620,517),Color(0.06,0.12,0.15,.95),Color("#637c72"))
-	tx(Vector2(62,136),"PROLOGUE     %02d / %02d" % [dialogue_index+1,INTRO.size()],17,GOLD)
+	tx(Vector2(62,136),"THE SERPENT'S DEBT" if model.in_prologue() or dialogue_index==0 else "PROLOGUE     %02d / %02d" % [dialogue_index+1,INTRO.size()],17,GOLD)
 	tx(Vector2(62,207),INTRO[dialogue_index][0],39)
-	text_wrap(Vector2(62,266),INTRO[dialogue_index][1].replace("Your companion is",model.display_beast()+" is") if dialogue_index==3 else INTRO[dialogue_index][1],550,27,TEXT,39)
+	var told:bool=dialogue_index==3 and model.in_prologue()
+	text_wrap(Vector2(62,266),"%s is small, black and perfectly ordinary. You press your palms to the warm scales and speak the old words. Nothing makes either of you say yes. You both do." % model.display_beast() if told else INTRO[dialogue_index][1].replace("Your companion is",model.display_beast()+" is") if dialogue_index==3 else INTRO[dialogue_index][1],550,27,TEXT,39)
 	text_wrap(Vector2(62,426),INTRO[dialogue_index][2],550,23,MINT,32)
-	button(Rect2(62,520,550,56),"Continue" if dialogue_index < 3 else "Enter Brackenreach","next",true)
+	if dialogue_index==0 and replaying:
+		button(Rect2(62,520,330,56),"Begin the story","next",true)
+		button(Rect2(404,520,208,56),"Skip the rescue","skip_prologue")
+		return
+	button(Rect2(62,520,550,56),"Continue" if dialogue_index < 3 else "Return to Brackenreach" if told else "Enter Brackenreach","next",true)
 
 func draw_joystick() -> void:
 	if not touch_mode: return
@@ -1102,6 +1317,16 @@ func draw_minimap() -> void:
 			var fiery:bool=obj.kind!="Thornback"
 			draw_circle(spot,4.0 if fiery else 3.0,FIRE_DOT if fiery else EARTH_DOT)
 			if obj.id=="sentinel": draw_arc(spot,7.0,0,TAU,24,FIRE_DOT,1.6,true)
+	var marks=[quest_target()]
+	if model.prologue=="stones":
+		marks.clear()
+		for place in Quests.places("stones",model.marks): marks.append(place.at)
+	for at in marks:
+		if at==Vector2.INF: continue
+		var spot=map.position+at*scale_vec
+		var beat=8.0+1.5*sin(elapsed*4.0)
+		Art.poly(self,[spot+Vector2(0,-beat),spot+Vector2(beat,0),spot+Vector2(0,beat),spot+Vector2(-beat,0)],Color("#101a20"))
+		Art.poly(self,[spot+Vector2(0,-beat+2),spot+Vector2(beat-2,0),spot+Vector2(0,beat-2),spot+Vector2(-beat+2,0)],Color("#8ee6df"))
 	draw_circle(map.position+hero*scale_vec,5,Color("#fff2c5"))
 	draw_arc(map.position+hero*scale_vec,7,0,TAU,24,Color("#fff2c5"),1)
 	# Key: what each creature dot drops.
@@ -1112,12 +1337,110 @@ func draw_minimap() -> void:
 		draw_circle(at,4.0,[FIRE_DOT,EARTH_DOT][i])
 		tx(at+Vector2(10,5),["Fire cores","Earth cores"][i],14,TEXT)
 
-func draw_hub() -> void:
+## Points at the goal: over it when visible, from the screen edge when not.
+func draw_guide() -> void:
+	var target=quest_target()
+	if target==Vector2.INF: return
+	var at=target-camera_origin()+bounds.position-Vector2(0,96)
+	var bob=4.0*sin(elapsed*4.0)
+	var room=Rect2(bounds.position+Vector2(70,130),bounds.size-Vector2(140,210))
+	var dir=Vector2.DOWN
+	if room.has_point(at): at.y+=bob
+	else:
+		var from=hero-camera_origin()+bounds.position-Vector2(0,40)
+		dir=(at-from).normalized()
+		at=from+dir*(118.0+bob)
+	var side=dir.orthogonal()
+	Art.poly(self,[at+dir*17,at-dir*11+side*15,at-dir*5,at-dir*11-side*15],Color(.05,.07,.08,.85))
+	Art.poly(self,[at+dir*13,at-dir*8+side*11,at-dir*3,at-dir*8-side*11],GOLD)
+
+## Evening light: the world darkens, while flames and flowers do not.
+func draw_dusk() -> void:
+	if dusk<=.01: return
+	draw_rect(bounds,Color(.004,.012,.06,.40*dusk))
+	var shift=bounds.position-camera_origin()
+	for site in World.SITES: Woodland.glow(self,world.glow,site.at+Vector2(0,-60)+shift,Vector2(260,210),Color(1,.68,.32,.34*dusk))
+	if model.prologue in ["bloom","brew"]:
+		for stone in Quests.STONES: Woodland.glow(self,world.glow,stone.at+Vector2(0,-46)+shift,Vector2(210,200),Color(1,.72,.34,.50*dusk))
+	QuestArt.sight(self,world.quest,shift)
+	if model.prologue=="bloom" and model.marks.get("elder",false)!=true:
+		# Moonlight on its back, so the night hides the forest but not the danger.
+		Woodland.glow(self,world.glow,world.quest.elder.at+Vector2(0,-46)+shift,Vector2(250,180),Color(.62,.76,1.0,.34*dusk))
+	if model.prologue=="bloom": Woodland.glow(self,world.glow,Quests.GLADE+Vector2(0,-40)+shift,Vector2(420,340),Color(1,.90,.62,.52*dusk))
+	Woodland.glow(self,world.glow,hero+Vector2(0,-30)+shift,Vector2(330,260),Color(.95,.85,.62,.24*dusk))
+
+func draw_talk() -> void:
+	var line=talk_lines[talk_line]
+	if line[0]=="day":
+		draw_rect(bounds,Color("#0a1118"))
+		var a=clampf(talk_age*1.4,0,1)
+		Woodland.glow(self,world.glow,Vector2(640,330),Vector2(900,420),Color(1,.80,.5,.13*a))
+		ct(Vector2(640,322),line[1],60,Color(GOLD,a))
+		Art.line(self,Vector2(640-120*a,350),Vector2(640+120*a,350),Color(GOLD,.6*a),1)
+		if ThemeDB.fallback_font.get_string_size(line[2],HORIZONTAL_ALIGNMENT_LEFT,-1,24).x<1000: ct(Vector2(640,402),line[2],24,Color(TEXT,a))
+		else: text_wrap(Vector2(290,402),line[2],700,24,Color(TEXT,a),34)
+		if talk_age>1.0: ct(Vector2(640,bounds.end.y-46),"Tap to continue" if touch_mode else "Click or press %s" % settings.bindings.label("interact"),17,DIM)
+		return
+	draw_world_view()
+	var box=Rect2(maxf(safe.position.x,-60),bounds.end.y-228,minf(safe.size.x,1400),204)
+	draw_polygon(PackedVector2Array([Vector2(bounds.position.x,bounds.end.y-430),Vector2(bounds.end.x,bounds.end.y-430),bounds.end,Vector2(bounds.position.x,bounds.end.y)]),PackedColorArray([Color(.02,.04,.06,0),Color(.02,.04,.06,0),Color(.02,.04,.06,.92),Color(.02,.04,.06,.92)]))
+	var who:String=line[0]
+	var mine:bool=who=="you"
+	var shown:String=who
+	# During a choice the last speaker stays on screen, listening.
+	if who=="choice":
+		for i in range(talk_line-1,-1,-1):
+			if not talk_lines[i][0] in ["","you","day"]:
+				shown=talk_lines[i][0]
+				break
+	if shown!="choice" and not shown.is_empty():
+		var x=box.position.x+165 if mine else box.end.x-175
+		QuestArt.portrait(self,shown,Vector2(x,box.position.y),1.0 if mine else -1.0,elapsed,{})
+		draw_set_transform(Vector2.ZERO)
+	panel(box,Color(.045,.095,.118),Color("#8c9674") if not who.is_empty() else Color("#4b6664"),14)
+	if who=="choice":
+		tx(box.position+Vector2(34,42),"What do you do?",20,GOLD)
+		for i in range(line[1].size()):
+			button(Rect2(box.position+Vector2(30,60+i*68),Vector2(box.size.x-60,60)),line[1][i][0],"choice_%d" % i,i==0)
+		return
+	var title:String=model.display_player() if mine else Quests.NAMES.get(who,"")
+	var y=box.position.y+46
+	if not title.is_empty():
+		var wide=ThemeDB.fallback_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x+36
+		var tab=Rect2(box.position.x+28,box.position.y-21,wide,42)
+		panel(tab,Color("#1d3138"),GOLD,9)
+		tx(tab.position+Vector2(18,28),title,21,GOLD)
+		y+=12
+	reveal_text(Vector2(box.position.x+34,y),line[1],box.size.x-68,25,TEXT if not who.is_empty() else MINT,35,int(talk_age*TALK_SPEED))
+	button(Rect2(box.end.x-128,bounds.position.y+20,128,50),"Skip","talk_skip")
+	if talk_age*TALK_SPEED>=line[1].length():
+		var tip=Vector2(box.end.x-34,box.end.y-26+3*sin(elapsed*5))
+		Art.poly(self,[tip+Vector2(-9,-6),tip+Vector2(9,-6),tip+Vector2(0,6)],GOLD)
+
+## Wraps the whole sentence first, so words never jump lines as they appear.
+func reveal_text(p: Vector2, message: String, width: float, size: int, color: Color, step: int, letters: int) -> void:
+	var line=""
+	for word in message.split(" "):
+		var candidate=word if line.is_empty() else line+" "+word
+		if ThemeDB.fallback_font.get_string_size(candidate,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>width and not line.is_empty():
+			tx(p,line.left(maxi(0,letters)),size,color)
+			letters-=line.length()+1
+			p.y+=step
+			line=word
+		else: line=candidate
+	if letters>0: tx(p,line.left(letters),size,color)
+
+func draw_world_view() -> void:
 	var cam=camera_origin()
 	flora_layer.place(cam,bounds,world.detail_batches)
 	ground_layer.place(cam,bounds,World.SIZE)
-	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face,"dust":dust,"focus":near_site()})
+	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos if model.has_companion() else Vector2(-9999,-9999),"direction":world_direction,"moving":world_moving and mode=="hub","walk_time":walk_time,"fire":model.fire,"facing":player_face,"dust":dust,"focus":near_site() if mode=="hub" else {}})
+	draw_dusk()
 	draw_texture_rect(vignette,bounds,false)
+
+func draw_hub() -> void:
+	draw_world_view()
+	draw_guide()
 	# Compact HUD leaves the scenery unobstructed.
 	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
 	tx(bounds.position+Vector2(36,44),"BRACKENREACH" if hero.x<1260 else "THE WILDS",20,GOLD)
@@ -1128,7 +1451,7 @@ func draw_hub() -> void:
 	var goal=objective()
 	var goal_w=minf(ThemeDB.fallback_font.get_string_size(goal,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x,550.0)+36.0
 	panel(Rect2(640-goal_w*.5,bounds.position.y+18,goal_w,62),Color(.035,.09,.10,.80),Color(.35,.46,.42,.7),9)
-	ct(Vector2(640,bounds.position.y+39),"OBJECTIVE",13,GOLD)
+	ct(Vector2(640,bounds.position.y+39),"THE SERPENT'S DEBT  ·  DAY %d" % Quests.DAYS.get(model.prologue,1) if model.in_prologue() else "OBJECTIVE",13,GOLD)
 	ct(Vector2(640,bounds.position.y+66),goal,fit_caption(goal,550,19),TEXT)
 	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
 	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
@@ -1141,7 +1464,7 @@ func draw_hub() -> void:
 	if not item.is_empty():
 		# One prompt above the action thumb; the middle of the view stays clear.
 		var spot=thumb_spots().interact
-		var kind={"pickup":["pouch","Collect"],"encounter":["sword","Fight"]}.get(item.type,["door","Enter"])
+		var kind=[item.icon,item.verb] if item.type=="quest" else {"pickup":["pouch","Collect"],"encounter":["sword","Fight"]}.get(item.type,["door","Enter"])
 		var info:String=item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find.")
 		var wide=clampf(maxf(ThemeDB.fallback_font.get_string_size(info,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,150.0)+36.0,190.0,390.0)
 		var card=Rect2(safe.position.x if settings.left_handed else safe.end.x-wide,spot[0].y-spot[1]-88,wide,68)
@@ -1154,7 +1477,7 @@ func draw_hub() -> void:
 	elif model.victories==0:
 		var b=settings.bindings
 		draw_hints([[" ".join([b.label("up"),b.label("left"),b.label("down"),b.label("right")]),"Move"],[b.label("interact"),"Interact"],[b.label("terminal"),"Terminal"],["Esc","Menu"]])
-	if hero.x<1200 and not model.fire and model.count_item("core_ember")<2 and model.training>0:
+	if hero.x<1200 and not model.in_prologue() and not model.fire and model.count_item("core_ember")<2 and model.training>0:
 		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
 		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
 
@@ -1184,7 +1507,7 @@ func draw_facility() -> void:
 			tx(Vector2(74,170),"Fire affinity",32)
 			tx(Vector2(74,207),"Fire cores: %d  ·  Bond: %d" % [model.count_item("core_ember"),model.bond],23,GOLD)
 			text_wrap(Vector2(74,249),"Study one Fire core without consuming it. Awakening needs two Fire cores, ten bond and a field victory. Practice, then raise your mastery cap.",700,21,DIM,28)
-			button(Rect2(74,338,714,55),"Core analyzed" if model.studied else "Analyze Fire core  ·  requires 1","study",false,model.can_study())
+			button(Rect2(74,338,714,55),"Core analyzed" if model.studied else "Bring a companion first" if not model.has_companion() else "Analyze Fire core  ·  requires 1","study",false,model.can_study())
 			button(Rect2(74,402,714,55),"Fire awakened" if model.fire else "Awaken Fire  ·  2 Fire cores / 10 bond","awaken",true,model.can_awaken())
 			var breakthrough_label = "Mastery cap %d → %d  ·  %d Fire cores" % [model.fire_cap,model.fire_cap+20,model.breakthrough_cost()]
 			if not model.fire: breakthrough_label="Breakthrough locked until awakening"
@@ -1267,9 +1590,11 @@ func draw_facility() -> void:
 
 func draw_stats() -> void:
 	tx(Vector2(879,163),model.display_player(),fit_caption(model.display_player(),330,23),GOLD)
-	Rig.snake(self,Vector2(1045,266),.62 if model.fire else .78,1,model.fire,elapsed)
-	ct(Vector2(1045,308),model.display_beast(),fit_caption(model.display_beast(),335,29))
-	ct(Vector2(1045,340),"Rank %s   •   %s" % ["E" if model.fire else "F","Fire" if model.fire else "Dormant"],19,DIM)
+	var paired:bool=model.has_companion()
+	if paired: Rig.snake(self,Vector2(1045,266),.62 if model.fire else .78,1,model.fire,elapsed)
+	else: Rig.hero_front(self,Vector2(1045,284),.44,false,false,0.0,elapsed)
+	ct(Vector2(1045,308),model.display_beast() if paired else "No companion yet",fit_caption(model.display_beast(),335,29) if paired else 23)
+	ct(Vector2(1045,340),"Night watch, first patrol" if not paired else "Rank %s   •   %s" % ["E" if model.fire else "F","Fire" if model.fire else "Dormant"],19,DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
 	for i in range(7):
 		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade],["Armour","Tier %d" % model.armour]][i]
@@ -1308,7 +1633,7 @@ func draw_battlefield() -> void:
 	var f = duel.direction()
 	BattleArt.warning_ground(self,duel)
 	moon_shadow(p,105)
-	moon_shadow(e,235 if round_kind=="Ember Sentinel" else 170)
+	moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback"] else 170)
 	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
 	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
 	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
@@ -1325,7 +1650,7 @@ func draw_fight_controls() -> void:
 	action_button("strike","sword","STRIKE",true,free and duel.stamina>=16,duel.attack_cd/.67)
 	action_button("guard","shield","GUARD",false,true)
 	action_button("evade","evade","EVADE",false,duel.stamina>=25 and duel.evade<=0,duel.evade/.38)
-	action_button("command","ember" if duel.fire else "lock","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
+	if duel.companion: action_button("command","ember" if duel.fire else "lock","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
 	if round_kind!="Training":
 		var spot=thumb_spots().heal_core
 		action_button("heal_core","heal","%d left" % (duel.CORE_LIMIT-duel.core_uses),false,duel.can_use_core(selected_core),duel.core_cd/duel.CORE_COOLDOWN)
