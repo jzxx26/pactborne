@@ -13,14 +13,14 @@ godot --path .
 If the executable on your machine is `godot4`, substitute it. Smoke tests use a SceneTree entry point and return a nonzero code for failures. CI also rejects script/parse/load errors printed to the log. Run tests after every substantive change; don't claim headless tests checked actual phone rendering or finger ergonomics.
 
 ### Controls
-- Exploration: drag joystick or WASD/arrows, contextual Interact / E.
-- Fight: joystick left/right or A/D, J strike, K command companion (locked before Fire), L evade, Space guard. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same.
+- Exploration: drag anywhere on the left side, or WASD/arrows. Use the action button, tap the highlighted target, or E. Items are picked up by walking over them.
+- Fight: joystick left/right or A/D, J strike, K command companion (locked before Fire), L evade, Space guard. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same; retreat is a half-second hold.
 - Desktop F11 toggles full screen; Android uses landscape immersive mode. On Android system gesture bars may still be controlled by the OS.
 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.4.1`, version code 13 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.5.0`, version code 14 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -89,3 +89,9 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - The river is procedural pixel-art water in `woodland_ground.gdshader`; the terrain atlas water quadrant is no longer used. Boulder positions are duplicated in `world.gd` (`RIVER_ROCKS`) and checked by the smoke test.
 - The crossing was narrowed from 156 to 100 units so the railings match the walkable lane (`BRIDGE_FAR`/`BRIDGE_NEAR`). The near railing is a depth-sorted item, so characters pass behind it; `bridge_rise()` lifts sprites over the arch without moving them.
 - Trees bend through a six-row strip mesh. Minimum trunk spacing increased, which removes some trees and their colliders. No IDs or saved data depend on trees.
+
+### Touch controls (v0.5.0)
+- `touch_controls.gd` owns stick response, safe-area insets, thumb-arc geometry and button drawing. Change positions in `cluster()`/`stick_rest()`, not in draw code. Everything is relative to `safe`, the display area minus cutouts.
+- The stick forms under any touch in `stick_zone()` (left 44%, below the HUD) and trails a thumb that slides past its edge. Touches on the resting ring act on it directly.
+- `combat_press()` buffers a tap for 0.24 s when an action is not ready. The duel still validates every action, so buffering never bypasses stamina, cooldown or affinity rules.
+- Losing app focus calls `release_all()`, because Android can drop the release of an interrupted touch.
