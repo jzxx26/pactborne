@@ -261,7 +261,7 @@ static func hit_stop(kind_id:String) -> float:
 	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03}.get(kind_id,0.0)
 
 static func warning_ground(c:CanvasItem,d) -> void:
-	if d.warning<=0:return
+	if d.warning<=0 or d.result!=0:return
 	var reach:float=225 if d.heavy else 165
 	var duration:float=1.04 if d.heavy else (.63 if d.kind=="Ember Sentinel" else .82)
 	var ratio:float=1-clampf(d.warning/duration,0,1)

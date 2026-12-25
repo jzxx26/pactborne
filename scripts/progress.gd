@@ -170,6 +170,17 @@ func restore_snapshot(data) -> bool:
 func practice(casts: int, points: int) -> void:
 	if fire and casts>0: mastery=maxi(mastery,mini(fire_cap,mastery+casts*points))
 
+## Say what training achieved, or what to do when it achieved nothing.
+func mastery_note(gained: int, casts: int) -> String:
+	if gained>0: return "Fire mastery +%d (%d/100)." % [gained,mastery]
+	if not fire: return ""
+	if mastery>=100: return "Fire is fully mastered."
+	if mastery>=fire_cap:
+		var cost=breakthrough_cost()
+		return "Fire mastery is at its cap of %d. Break through at the lab for %d Fire core%s." % [fire_cap,cost,"" if cost==1 else "s"]
+	if casts<=0: return "No Fire mastery: hit with Ember during a fight to train it."
+	return ""
+
 func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	var starting_mastery=mastery
 	if kind == "Training":
@@ -178,7 +189,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 			bond += 5
 			coins += 8
 			practice(casts,2)
-		return "Training complete. Bond +5, coins +8, Fire mastery +%d." % (mastery-starting_mastery) if won else "Training ended. No injuries or lost resources."
+		return ("Training complete. Bond +5, coins +8. "+mastery_note(mastery-starting_mastery,casts)).strip_edges() if won else "Training ended. No injuries or lost resources."
 	hp = clampi(remaining_hp, 1, max_hp())
 	if not won:
 		injury = mini(injury + 1, 5)
@@ -196,7 +207,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = 4
 	elif stage < 3: stage = 3
-	return "+%d %s · +%d coins · +8 bond · +%d Fire mastery · +1 twig%s" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12,mastery-starting_mastery," · +1 herb" if herbs else ""]
+	return ("+%d %s · +%d coins · +8 bond · +1 twig%s\n" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
 	return count_item("core_ember")>=1 and not studied

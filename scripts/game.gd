@@ -1218,7 +1218,10 @@ func draw_fight() -> void:
 		panel(Rect2(305,170,670,380),SURFACE,GOLD)
 		ct(Vector2(640,232),"VICTORY" if duel.result==1 else "RETREATED",45,GOLD if duel.result==1 else RED)
 		ct(Vector2(640,272),round_kind,24,DIM)
-		text_wrap(Vector2(352,329),result_text,575,24,TEXT,35)
+		# Loot first, then the training note in its own colour.
+		var lines=result_text.split("\n")
+		text_wrap(Vector2(352,322),lines[0],575,22,TEXT,30)
+		if lines.size()>1: text_wrap(Vector2(352,384),lines[1],575,20,MINT if lines[1].contains("+") else GOLD,28)
 		if duel.result==1 and round_kind=="Ember Sentinel":
-			ct(Vector2(640,427),"CHAPTER ONE COMPLETE",20,GOLD)
+			ct(Vector2(640,450),"CHAPTER ONE COMPLETE",20,GOLD)
 		button(Rect2(352,464,576,60),"Return to Brackenreach","return",true)

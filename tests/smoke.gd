@@ -622,6 +622,15 @@ func _check_v1_safety(g) -> void:
 	check(refused,"Damaged, foreign and empty save codes are refused")
 	for path in [now,before]: DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+	var pupil=Progress.new()
+	pupil.fire=true
+	pupil.mastery=5
+	var idle:String=pupil.reward("Thornback",true,80,0)
+	var trained:String=pupil.reward("Thornback",true,80,2)
+	pupil.mastery=20
+	var capped:String=pupil.reward("Thornback",true,80,4)
+	check(idle.contains("hit with Ember") and trained.contains("+6 (11/100)") and capped.contains("cap of 20") and capped.contains("1 Fire core.") and pupil.mastery==20,"Victory explains why Fire mastery did or did not grow")
+
 	var prefs="user://smoke_settings.json"
 	var a=Settings.new()
 	a.change_size("stick_size",1)
