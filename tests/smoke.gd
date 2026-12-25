@@ -4,6 +4,7 @@ const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const BattleArt = preload("res://scripts/battle_art.gd")
+const Touch = preload("res://scripts/touch_controls.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 var failures: int = 0
 
@@ -449,6 +450,7 @@ func run_tests() -> void:
 	check(g.joy_value.x>0 and g.joy_value.y<0,"Thumbstick accepts diagonal movement")
 	g.reset_joy()
 	check(g.joy_value==Vector2.ZERO,"Touch release stops movement")
+	await _check_touch(g)
 	g.queue_free()
 	await process_frame
 	print("SMOKE TEST COMPLETE: ",failures," failures")
@@ -482,3 +484,108 @@ func _check_rigs() -> void:
 	check(BattleArt.shake(duel).length()<=12.0 and BattleArt.hit_stop("strike")>0.0 and BattleArt.hit_stop("dodge")==0.0,"Impact feedback is bounded and limited to contacts")
 	for i in range(3): duel.advance_visuals(.1)
 	check(BattleArt.shake(duel)==Vector2.ZERO,"Camera kick settles within a third of a second")
+
+func _touch(g,pos:Vector2,index:int,pressed:bool) -> void:
+	var event=InputEventScreenTouch.new()
+	event.position=g.to_global(pos)
+	event.index=index
+	event.pressed=pressed
+	g._input(event)
+
+func _slide(g,pos:Vector2,index:int) -> void:
+	var event=InputEventScreenDrag.new()
+	event.position=g.to_global(pos)
+	event.index=index
+	g._input(event)
+
+func _check_touch(g) -> void:
+	var fits=true
+	var apart=true
+	for size in [Vector2(1280,720),Vector2(1600,720),Vector2(1280,960)]:
+		var view=Rect2((Vector2(1280,720)-size)*.5,size)
+		var safe=Touch.safe_rect(view,Vector2(2576,1159),Rect2(90,0,2486,1159))
+		var spots=Touch.cluster(safe)
+		var rest=Touch.stick_rest(safe)
+		fits=fits and view.encloses(Rect2(rest,Vector2.ZERO).grow(Touch.STICK_RADIUS)) and rest.x-view.position.x>=185
+		for name in spots:
+			fits=fits and view.encloses(Rect2(spots[name][0],Vector2.ZERO).grow(spots[name][1])) and not Touch.stick_zone(view).has_point(spots[name][0]-Vector2(spots[name][1],0))
+			for other in spots:
+				if name!=other and not "interact" in [name,other]: apart=apart and spots[name][0].distance_to(spots[other][0])>spots[name][1]+spots[other][1]
+	check(fits,"Thumb controls stay on screen and clear of the steering side at every aspect ratio")
+	check(apart,"Combat buttons never overlap")
+	check(Touch.stick_response(Vector2(8,0))==Vector2.ZERO and is_equal_approx(Touch.stick_response(Vector2(0,80)).length(),1.0) and Touch.stick_response(Vector2(40,0)).x>.2,"Stick has a dead zone, analogue middle and early full tilt")
+
+	g.set_process(false)
+	g.release_all()
+	g.mode="hub"
+	g.hero=Vector2(700,830)
+	g.settle_view()
+	g.queue_redraw()
+	await process_frame
+	await process_frame
+	var spot:Vector2=g.bounds.position+Vector2(430,420)
+	_touch(g,spot,0,true)
+	check(g.joy_index==0 and g.joy_value==Vector2.ZERO and g.joy_base==spot,"Joystick forms under a thumb placed away from the ring")
+	_slide(g,spot+Vector2(80,0),0)
+	check(is_equal_approx(g.joy_value.x,1.0),"Sliding from that point steers")
+	_slide(g,spot+Vector2(400,0),0)
+	_slide(g,spot+Vector2(200,0),0)
+	check(g.joy_value.x<-.5,"Stick base follows a long slide so reversing responds at once")
+	g._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(g.joy_index==-99 and g.joy_value==Vector2.ZERO,"Interrupted touches cannot leave the hero walking")
+
+	var twig=World.PICKUPS[0]
+	g.model.looted.erase(twig.id)
+	g.hero=twig.at+Vector2(80,0)
+	g.collect_nearby()
+	var untouched=not g.model.looted.has(twig.id)
+	g.hero=twig.at+Vector2(20,0)
+	g.collect_nearby()
+	var stock=g.model.inventory.duplicate()
+	g.collect_nearby()
+	check(untouched and g.model.looted.has(twig.id) and g.model.inventory==stock,"Items are picked up by walking over them, exactly once")
+
+	g.hero=World.SITES[0].at
+	g.settle_view()
+	var door:Vector2=World.SITES[0].at-g.camera_origin()+g.bounds.position-Vector2(0,30)
+	g.tap_world(door+Vector2(300,0))
+	var ignored=g.mode=="hub"
+	g.tap_world(door)
+	check(ignored and g.mode=="arena","Tapping the highlighted target interacts; tapping elsewhere does not")
+
+	g.start_duel("Training")
+	g.queue_redraw()
+	await process_frame
+	await process_frame
+	var spots=Touch.cluster(g.safe)
+	_touch(g,g.joy_center()+Vector2(70,0),0,true)
+	_touch(g,spots.guard[0],1,true)
+	check(g.joy_value.x>.5 and g._held("guard"),"Moving and guarding work together with two thumbs")
+	_touch(g,spots.guard[0],1,false)
+	check(g.joy_value.x>.5 and not g._held("guard"),"Releasing guard keeps the movement thumb")
+	_touch(g,spots.strike[0]+Vector2(spots.strike[1]+8,0),1,true)
+	check(g.duel.swing>0,"Strike accepts a slightly missed tap")
+	_touch(g,spots.strike[0],1,false)
+	var swings:int=g.duel.strike_index
+	g.duel.step(.48)
+	_touch(g,spots.strike[0],1,true)
+	var waited=g.duel.strike_index==swings
+	for i in range(14):
+		g.advance_queue(1.0/60.0)
+		g.duel.step(1.0/60.0)
+	check(waited and g.duel.strike_index==swings+1,"An early strike tap is buffered and lands once")
+	g.duel.attack_cd=.67
+	_touch(g,spots.strike[0],1,true)
+	for i in range(20): g.advance_queue(1.0/60.0)
+	g.duel.attack_cd=0
+	g.advance_queue(1.0/60.0)
+	check(g.duel.strike_index==swings+1,"Stale taps expire instead of firing late")
+	_touch(g,Vector2(g.safe.position.x+60,130),2,true)
+	g.advance_retreat(.2)
+	var stayed=g.mode=="fight"
+	_touch(g,Vector2(g.safe.position.x+60,130),2,false)
+	g.advance_retreat(.5)
+	stayed=stayed and g.mode=="fight"
+	_touch(g,Vector2(g.safe.position.x+60,130),2,true)
+	g.advance_retreat(.6)
+	check(stayed and g.mode=="result","Retreat needs a deliberate hold")

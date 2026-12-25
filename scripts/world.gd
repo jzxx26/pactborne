@@ -586,6 +586,21 @@ func _ambient_motes(c:CanvasItem,view:Rect2,t:float) -> void:
 		var b=a.orthogonal()*.45*maxf(.3,absf(sin(spin*1.7)))
 		Art.poly(c,[q-a,q+b,q+a,q-b],Color([Color("#c98b45"),Color("#a9a552"),Color("#8f5f36")][i%3],.8*sin(fall*PI)))
 
+## Marks what the action button will use, on the ground beneath it.
+func _focus_ring(c:CanvasItem,item:Dictionary) -> void:
+	if item.is_empty(): return
+	var at:Vector2=item.at
+	var size=22.0
+	if item.type=="encounter":
+		size=88.0 if item.id=="sentinel" else 48.0
+		at=encounter_position(item)
+	var col=Color("#ff9a62") if item.type=="encounter" else Color("#ffe0a0")
+	var pulse=.5+.5*sin(clock*4.5)
+	c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.42),origin+at))
+	c.draw_arc(Vector2.ZERO,size+pulse*4.0,0,TAU,48,Color(col,.55+.35*pulse),3.0,true)
+	c.draw_circle(Vector2.ZERO,size,Color(col,.10))
+	c.draw_set_transform(origin)
+
 func _dust(c:CanvasItem,puffs:Array) -> void:
 	for puff in puffs:
 		var u:float=puff.age/.5
@@ -657,6 +672,7 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 			"beast":
 				var boss=item.obj.kind=="Ember Sentinel"
 				Woodland.shadow(c,ground_shadow,item.at+Vector2(4,-2),Vector2(108,29) if boss else Vector2(60,21),.65)
+	_focus_ring(c,actors.get("focus",{}))
 	_dust(c,actors.get("dust",[]))
 	# One Y-sorted stream, including player, companion, creatures and props.
 	for item in depth_layers:

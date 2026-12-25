@@ -9,7 +9,8 @@ const World = preload("res://scripts/world.gd")
 const Flora = preload("res://scripts/woodland_flora.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
-const JOY_RADIUS = 76.0
+const Touch = preload("res://scripts/touch_controls.gd")
+const FIGHT_LIFT = 46.0
 const GOLD = Color("#deb879")
 const TEXT = Color("#f0e8d5")
 const MINT = Color("#99c9b0")
@@ -41,6 +42,15 @@ var companion_pos: Vector2 = World.SPAWN + Vector2(-36,20)
 var active_encounter: String = ""
 var joy_index: int = -99
 var joy_value: Vector2 = Vector2.ZERO
+var joy_base: Vector2 = Vector2.ZERO
+var joy_knob: Vector2 = Vector2.ZERO
+var joy_start: Vector2 = Vector2.ZERO
+var joy_age: float = 0.0
+var safe: Rect2 = Rect2(22,22,1236,676)
+# An action tapped slightly early waits here until it becomes available.
+var queued_action: String = ""
+var queued_time: float = 0.0
+var retreat_held: float = 0.0
 var bounds: Rect2 = Rect2(0,0,1280,720)
 var duel
 var round_kind: String = ""
@@ -201,16 +211,21 @@ func _process(delta: float) -> void:
 		world.step(delta)
 		var axis = Vector2(_axis(KEY_D, KEY_A, KEY_RIGHT, KEY_LEFT, "right", "left"), _axis(KEY_S, KEY_W, KEY_DOWN, KEY_UP, "down", "up"))
 		if axis.length() > 1: axis = axis.normalized()
-		if joy_value.length() > .08: axis = joy_value
+		if joy_value.length() > .01: axis = joy_value
+		joy_age+=delta
 		advance_explorer(axis,delta)
+		collect_nearby()
 	elif mode == "fight" and duel != null:
 		fight_zoom=lerpf(fight_zoom,fight_zoom_goal(),1.0-exp(-3.0*minf(delta,.15)))
 		duel.guard = Input.is_physical_key_pressed(KEY_SPACE) or _held("guard")
 		var axis = _axis(KEY_D,KEY_A,KEY_RIGHT,KEY_LEFT,"right","left")
-		if absf(joy_value.x)>.08: axis = joy_value.x
+		# Only sideways intent matters here, so a loose diagonal still runs.
+		if absf(joy_value.x)>.12: axis = clampf(joy_value.x*1.35,-1.0,1.0)
+		advance_retreat(delta)
 		if hit_pause>0.0:
 			hit_pause-=delta
 		else:
+			advance_queue(delta)
 			var newest=duel.effects.back() if not duel.effects.is_empty() else null
 			duel.move_axis(axis, minf(delta,.065))
 			duel.step(minf(delta,.065))
@@ -269,11 +284,14 @@ func update_layout() -> void:
 		var offset=(size-Vector2(1280,720))*.5
 		position=offset
 		bounds=Rect2(-offset,size)
+		safe=Touch.safe_rect(bounds,Vector2.ZERO,Rect2())
+		if OS.has_feature("mobile"):
+			safe=Touch.safe_rect(bounds,Vector2(DisplayServer.window_get_size()),Rect2(DisplayServer.get_display_safe_area()))
 	if mode in ["name_player","name_beast"]:
 		update_name_layout()
 
 func joy_center() -> Vector2:
-	return Vector2(bounds.position.x+125,bounds.end.y-130)
+	return Touch.stick_rest(safe)
 
 func _axis(positive: int, negative: int, positive2: int, negative2: int, p: String, n: String) -> float:
 	return float(int(Input.is_physical_key_pressed(positive) or Input.is_physical_key_pressed(positive2) or _held(p)) - int(Input.is_physical_key_pressed(negative) or Input.is_physical_key_pressed(negative2) or _held(n)))
@@ -286,18 +304,17 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_press_at(to_local(event.position), event.index)
 		else:
-			holds.erase(event.index)
-			if joy_index == event.index: reset_joy()
+			_release(event.index)
 	elif event is InputEventScreenDrag:
-		if event.index == joy_index: update_joy(to_local(event.position))
+		if event.index == joy_index: drag_joy(to_local(event.position))
 	elif event is InputEventMouseMotion:
-		if joy_index == -1: update_joy(to_local(event.position))
+		if joy_index == -1: drag_joy(to_local(event.position))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != -1:
 		if event.pressed:
 			_press_at(to_local(event.position), -1)
 		else:
 			mouse_hold = ""
-			if joy_index == -1: reset_joy()
+			_release(-1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_E, KEY_ENTER:
@@ -306,11 +323,11 @@ func _input(event: InputEvent) -> void:
 				elif mode == "intro": dispatch("next")
 				elif mode == "result": dispatch("return")
 			KEY_J:
-				if mode == "fight": dispatch("strike")
+				if mode == "fight": combat_press("strike")
 			KEY_K:
-				if mode == "fight": dispatch("command")
+				if mode == "fight": combat_press("command")
 			KEY_L:
-				if mode == "fight": dispatch("evade")
+				if mode == "fight": combat_press("evade")
 			KEY_I:
 				if mode=="hub": dispatch("terminal")
 			KEY_C:
@@ -327,31 +344,127 @@ func _input(event: InputEvent) -> void:
 				elif mode in ["arena","lab","mentor","heal","terminal","inventory","forge","result"]: dispatch("return")
 
 func update_joy(pos: Vector2) -> void:
-	var v = (pos-joy_center())/JOY_RADIUS
-	joy_value = v.limit_length(1.0)
-	if joy_value.length()<.12: joy_value = Vector2.ZERO
+	joy_knob = joy_base+(pos-joy_base).limit_length(Touch.STICK_RADIUS)
+	joy_value = Touch.stick_response(pos-joy_base)
+
+func drag_joy(pos: Vector2) -> void:
+	# The base trails a thumb that slides away, so reversing is always quick.
+	var reach = pos-joy_base
+	if reach.length()>Touch.STICK_RADIUS*1.2:
+		joy_base = pos-reach.normalized()*Touch.STICK_RADIUS*1.2
+	update_joy(pos)
 
 func reset_joy() -> void:
 	joy_index = -99
 	joy_value = Vector2.ZERO
 
-func _press_at(pos: Vector2, index: int) -> void:
-	if mode in ["hub","fight"] and pos.distance_to(joy_center()) <= JOY_RADIUS+24 and joy_index == -99:
-		joy_index = index
-		update_joy(pos)
-		return
+func start_joy(pos: Vector2, index: int) -> void:
+	joy_index = index
+	joy_age = 0.0
+	joy_start = pos
+	# On the ring it behaves like a fixed stick; elsewhere it forms under
+	# the thumb.
+	joy_base = joy_center() if pos.distance_to(joy_center())<=Touch.STICK_RADIUS else pos
+	update_joy(pos)
+
+func _release(index: int) -> void:
+	holds.erase(index)
+	if joy_index!=index: return
+	var tapped = mode=="hub" and joy_age<.22 and joy_knob.distance_to(joy_start)<14.0
+	reset_joy()
+	if tapped: tap_world(joy_start)
+
+func release_all() -> void:
+	holds.clear()
+	mouse_hold = ""
+	queued_action = ""
+	queued_time = 0.0
+	retreat_held = 0.0
+	reset_joy()
+
+func hit_at(pos: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var nearest = INF
 	for i in range(hits.size()-1,-1,-1):
 		var h = hits[i]
-		if h.rect.has_point(pos):
-			if not h.enabled: return
-			if h.action in ["left","right","up","down","guard"]:
-				if index == -1: mouse_hold = h.action
-				else: holds[index] = h.action
-			else:
-				dispatch(h.action)
+		if h.has("radius"):
+			# Generous round targets; the closest centre wins between two.
+			var distance = pos.distance_to(h.center)
+			if distance<=h.radius+Touch.HIT_SLOP and distance-h.radius<nearest:
+				best = h
+				nearest = distance-h.radius
+		elif best.is_empty() and h.rect.has_point(pos):
+			return h
+	return best
+
+func _press_at(pos: Vector2, index: int) -> void:
+	var h = hit_at(pos)
+	if not h.is_empty():
+		if h.action in ["guard","retreat"]:
+			if index == -1: mouse_hold = h.action
+			else: holds[index] = h.action
+		elif h.action in ["strike","evade","command"]: combat_press(h.action)
+		elif h.enabled: dispatch(h.action)
+		return
+	if mode in ["hub","fight"] and joy_index == -99 and Touch.stick_zone(bounds).has_point(pos):
+		start_joy(pos,index)
+	elif mode=="hub": tap_world(pos)
+
+func combat_ready(action: String) -> bool:
+	if duel==null or duel.result!=0 or duel.guard or duel.evade>0: return false
+	match action:
+		"strike": return duel.attack_cd<=0 and duel.stamina>=16
+		"evade": return duel.stamina>=25
+		"command": return duel.fire and duel.spell_cd<=0 and duel.stamina>=22
+	return false
+
+func combat_press(action: String) -> void:
+	if mode!="fight" or duel==null: return
+	if action=="command" and not duel.fire: dispatch(action)
+	elif combat_ready(action) and hit_pause<=0.0: dispatch(action)
+	else:
+		queued_action = action
+		queued_time = Touch.BUFFER
+
+func advance_queue(delta: float) -> void:
+	if queued_time<=0.0: return
+	if combat_ready(queued_action):
+		var action = queued_action
+		queued_time = 0.0
+		dispatch(action)
+		return
+	queued_time -= delta
+
+func advance_retreat(delta: float) -> void:
+	# Retreat costs progress, so a brushed thumb must not trigger it.
+	retreat_held = retreat_held+delta if _held("retreat") else 0.0
+	if retreat_held>=Touch.RETREAT_HOLD:
+		retreat_held = 0.0
+		dispatch("retreat")
+
+## Tapping the highlighted creature, door or item is the same as its button.
+func tap_world(pos: Vector2) -> void:
+	var item = near_site()
+	if item.is_empty(): return
+	var at: Vector2 = target_position(item)
+	if (pos-bounds.position+camera_origin()).distance_to(at-Vector2(0,34))<84.0: interact_world()
+
+func target_position(item: Dictionary) -> Vector2:
+	for obj in World.ENCOUNTERS:
+		if obj.id==item.id: return world.encounter_position(obj)
+	return item.at
+
+func collect_nearby() -> void:
+	for obj in World.PICKUPS:
+		if not model.looted.has(obj.id) and hero.distance_to(obj.at)<36.0:
+			var msg = model.collect(obj.id,obj.kind)
+			save_game()
+			notify(msg)
 			return
 
 func _notification(what: int) -> void:
+	# Android may never send the release for a touch it interrupted.
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]: release_all()
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] and model.stage>0:
 		if mode=="fight" and duel!=null and round_kind!="Training":
 			model.hp=clampi(int(duel.hp),1,model.max_hp())
@@ -400,7 +513,7 @@ func finish_duel(won: bool) -> void:
 		hero = World.SITES[3].at+Vector2(0,45)
 		companion_pos = hero+Vector2(-35,15)
 	active_encounter = ""
-	reset_joy()
+	release_all()
 	save_game()
 	mode = "result"
 	result_elapsed = 0.0 if duel.hp<=0 or won else .75
@@ -536,8 +649,7 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	fight_zoom=1.0
 	hit_pause=0.0
 	mode = "fight"
-	holds.clear()
-	mouse_hold = ""
+	release_all()
 
 func cycle_core() -> void:
 	var available: Array = []
@@ -595,7 +707,7 @@ func button(r: Rect2, label: String, action: String, primary: bool = false, enab
 		bg = Color("#1f2d32")
 		fg = Color("#748582")
 	panel(r,bg,Color("#dbb97f") if primary and enabled else Color("#506d6b"),9)
-	ct(r.get_center()+Vector2(0,8),label,22,fg)
+	ct(r.get_center()+Vector2(0,8),label,fit_caption(label,r.size.x-14,22),fg)
 	hits.append({"rect":r,"action":action,"enabled":enabled})
 
 func heading(kicker: String, title: String, sub: String) -> void:
@@ -651,7 +763,7 @@ func draw_title() -> void:
 		button(Rect2(62,510,385,58),"Begin new journey","new")
 	else:
 		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.4.1",16,DIM)
+	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.5.0",16,DIM)
 
 func draw_naming() -> void:
 	backdrop(.40)
@@ -718,14 +830,17 @@ func draw_intro() -> void:
 	button(Rect2(62,520,550,56),"Continue" if dialogue_index < 3 else "Enter Brackenreach","next",true)
 
 func draw_joystick() -> void:
-	var JOY = joy_center()
-	draw_circle(JOY,JOY_RADIUS+6,Color(.025,.07,.09,.52))
-	draw_arc(JOY,JOY_RADIUS,0,TAU,64,Color(.73,.82,.77,.52),2,true)
-	for v in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
-		Art.line(self,JOY+v*59,JOY+v*68,Color(.8,.87,.85,.65),3)
-	var knob = JOY+joy_value*49
-	draw_circle(knob,31,Color(.65,.8,.75,.28))
-	draw_arc(knob,31,0,TAU,44,Color(.79,.88,.81,.8),2,true)
+	var active = joy_index!=-99
+	Touch.stick(self,joy_base if active else joy_center(),joy_knob if active else joy_center(),active)
+
+func key_hint(key: String) -> String:
+	return "" if OS.has_feature("mobile") else "  [%s]" % key
+
+func action_button(action: String, icon: String, label: String, primary: bool, enabled: bool, cooldown: float = 0.0) -> void:
+	var spot = Touch.cluster(safe)[action]
+	var held = _held(action) or (queued_time>0.0 and queued_action==action)
+	Touch.round_button(self,spot[0],spot[1],icon,label,primary,enabled,held,cooldown)
+	hits.append({"rect":Rect2(),"center":spot[0],"radius":spot[1],"action":action,"enabled":enabled})
 
 func draw_minimap() -> void:
 	var r=Rect2(bounds.end.x-245,bounds.position.y+98,221,135)
@@ -734,7 +849,7 @@ func draw_minimap() -> void:
 	var scale_vec=map.size/World.SIZE
 	draw_rect(map,Color("#324d3c"))
 	draw_rect(Rect2(map.position+Vector2(1260,0)*scale_vec,Vector2(145,World.SIZE.y)*scale_vec),Color("#4b707c"))
-	draw_rect(Rect2(map.position+Vector2(1240,780)*scale_vec,Vector2(180,140)*scale_vec),Color("#d2c094"))
+	draw_rect(Rect2(map.position+Vector2(1240,790)*scale_vec,Vector2(186,120)*scale_vec),Color("#d2c094"))
 	for site in World.SITES:
 		draw_rect(Rect2(map.position+site.at*scale_vec-Vector2(3,3),Vector2(6,6)),GOLD)
 	for obj in World.ENCOUNTERS:
@@ -747,7 +862,7 @@ func draw_hub() -> void:
 	var cam=camera_origin()
 	flora_layer.place(cam,bounds,world.detail_batches)
 	ground_layer.place(cam,bounds,World.SIZE)
-	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face,"dust":dust})
+	world.draw(self,cam,hero,elapsed,model.looted,model.stage,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving,"walk_time":walk_time,"fire":model.fire,"facing":player_face,"dust":dust,"focus":near_site()})
 	draw_texture_rect(vignette,bounds,false)
 	# Compact HUD leaves the scenery unobstructed.
 	panel(Rect2(bounds.position+Vector2(19,18),Vector2(382,82)),Color(.035,.09,.10,.91),Color("#58756b"),9)
@@ -770,12 +885,17 @@ func draw_hub() -> void:
 	draw_joystick()
 	var item=near_site()
 	if not item.is_empty():
-		panel(Rect2(406,540,468,80),Color(.025,.07,.09,.9),Color("#8c9674"),9)
-		ct(Vector2(640,570),item.name,23,GOLD)
-		var label = "Collect" if item.type=="pickup" else ("Challenge" if item.type=="encounter" else "Enter")
-		ct(Vector2(640,598),item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find."),18,DIM)
-		button(Rect2(bounds.end.x-280,bounds.end.y-162,250,88),label+"  [E]","interact",true)
-	if model.training==0: tx(Vector2(bounds.position.x+72,bounds.end.y-22),"Drag to move",17,TEXT)
+		# One prompt above the action thumb; the middle of the view stays clear.
+		var spot=Touch.cluster(safe).interact
+		var kind={"pickup":["hand","Collect"],"encounter":["sword","Fight"]}.get(item.type,["door","Enter"])
+		var info:String=item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find.")
+		var wide=clampf(maxf(ThemeDB.fallback_font.get_string_size(info,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,150.0)+36.0,190.0,390.0)
+		var card=Rect2(safe.end.x-wide,spot[0].y-spot[1]-88,wide,68)
+		panel(card,Color(.025,.07,.09,.88),Color("#8c9674"),10)
+		ct(Vector2(card.get_center().x,card.position.y+28),item.name+key_hint("E"),21,GOLD)
+		ct(Vector2(card.get_center().x,card.position.y+53),info,fit_caption(info,wide-24,17),DIM)
+		action_button("interact",kind[0],kind[1],true,true)
+	if model.training==0: ct(joy_center()+Vector2(0,Touch.STICK_RADIUS+34),"Drag anywhere on this side",17,TEXT)
 	if hero.x<1200 and not model.fire and model.count_item("core_ember")<2 and model.training>0:
 		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
 		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
@@ -897,14 +1017,15 @@ func draw_awakening() -> void:
 	button(Rect2(453,620,374,60),"Return to Brackenreach","return",true)
 
 func draw_battlefield() -> void:
-	var kick=BattleArt.shake(duel)
+	# Stand the fighters above the thumbs.
+	var kick=BattleArt.shake(duel)-Vector2(0,FIGHT_LIFT)
 	# Zoom about the fighters: closer when they trade blows, wide at range.
 	# Scaling about a point inside the view always keeps the painting covered.
 	var pivot=Vector2((duel.visual_player_x()+duel.enemy_x)*.5,566)
 	BattleArt.frame=Transform2D(0.0,pivot+kick)*Transform2D(Vector2(fight_zoom,0),Vector2(0,fight_zoom),Vector2.ZERO)*Transform2D(0.0,-pivot)
 	draw_set_transform_matrix(BattleArt.frame)
 	# Overscan hides the picture edge while the camera kicks.
-	Woodland.arena(self,bounds.grow(14),elapsed)
+	Woodland.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed)
 	var p = Vector2(duel.visual_player_x(),548)
 	var e = Vector2(duel.enemy_x,548)
 	var f = duel.direction()
@@ -919,6 +1040,22 @@ func draw_battlefield() -> void:
 	Woodland.arena_mist(self,world.glow,bounds.grow(14),elapsed)
 	draw_set_transform(Vector2.ZERO)
 	draw_texture_rect(vignette,bounds,false)
+
+func draw_fight_controls() -> void:
+	draw_joystick()
+	var free:bool=not duel.guard and duel.evade<=0
+	action_button("strike","sword","STRIKE",true,free and duel.stamina>=16,duel.attack_cd/.67)
+	action_button("guard","shield","GUARD",false,true)
+	action_button("evade","roll","EVADE",false,duel.stamina>=25 and duel.evade<=0,duel.evade/.38)
+	action_button("command","flame","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
+	if round_kind!="Training":
+		var spot=Touch.cluster(safe).heal_core
+		action_button("heal_core","heal","%d left" % (duel.CORE_LIMIT-duel.core_uses),false,duel.can_use_core(selected_core),duel.core_cd/duel.CORE_COOLDOWN)
+		var caption="%s ×%d%s" % [Items.item_name(selected_core),model.count_item(selected_core),key_hint("C")]
+		button(Rect2(spot[0].x-spot[1]-206,spot[0].y-23,188,46),caption,"cycle_core",false,model.cores>0)
+	var out=Rect2(safe.position.x+6,112,150,46)
+	button(out,"Hold: retreat","retreat")
+	if retreat_held>0.0: Art.bar(self,Rect2(out.position+Vector2(0,50),Vector2(out.size.x,9)),retreat_held/Touch.RETREAT_HOLD,RED)
 
 func draw_fight() -> void:
 	if duel == null: return
@@ -937,20 +1074,7 @@ func draw_fight() -> void:
 	if duel.notice_time > 0:
 		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)
-	if mode=="fight" and round_kind!="Training":
-		panel(Rect2(28,114,330,120),Color(.055,.11,.13,.93),Color("#6c8173"),8)
-		button(Rect2(36,122,314,48),"%s ×%d  [C]" % [Items.item_name(selected_core),model.count_item(selected_core)],"cycle_core",false,model.cores>0)
-		var heal_label="Heal +25  ·  %d/%d  [H]" % [duel.CORE_LIMIT-duel.core_uses,duel.CORE_LIMIT]
-		if duel.core_cd>0: heal_label="Recovery cooldown %.1fs" % duel.core_cd
-		button(Rect2(36,178,314,48),heal_label,"heal_core",true,duel.can_use_core(selected_core))
-	draw_joystick()
-	button(Rect2(bounds.position.x+240,bounds.end.y-110,130,80),"GUARD","guard")
-	button(Rect2(bounds.position.x+384,bounds.end.y-110,130,80),"EVADE","evade",false,duel.stamina>=25 and duel.evade<=0)
-	button(Rect2(bounds.end.x-660,bounds.end.y-110,174,80),"EMBER" if duel.fire else "NO AFFINITY","command",false,duel.fire and duel.spell_cd<=0 and duel.stamina>=22 and not duel.guard and duel.evade<=0)
-	button(Rect2(bounds.end.x-468,bounds.end.y-110,195,80),"STRIKE","strike",true,duel.attack_cd<=0 and duel.stamina>=16 and not duel.guard and duel.evade<=0)
-	button(Rect2(bounds.end.x-253,bounds.end.y-110,225,80),"RETREAT","retreat")
-	if not duel.fire:
-		ct(Vector2(bounds.end.x-572,bounds.end.y-123),"Companion cannot fight yet",16,DIM)
+	if mode=="fight": draw_fight_controls()
 	if mode == "result":
 		hits.clear()
 		if result_elapsed<.65: return
