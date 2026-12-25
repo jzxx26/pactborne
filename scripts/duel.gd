@@ -10,6 +10,8 @@ const TUNING = {
 		"pattern":["light","light","heavy","combo","light","heavy"]},
 	"Cinderback":{"hp":230.0,"light":.58,"heavy":.84,"gap":.88,"rest":.54,"heavy_rest":.84,"speed":220.0,"damage":21.0,"chain":.42,"lunge":.66,
 		"pattern":["light","combo","heavy","light","combo","heavy"]},
+	"Elder Thornback":{"hp":235.0,"light":.62,"heavy":.90,"gap":.95,"rest":.62,"heavy_rest":1.0,"speed":190.0,"damage":21.5,"chain":.44,"lunge":.70,
+		"pattern":["light","heavy","combo","light","combo","heavy"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
 		"pattern":["light","combo","heavy","light","heavy","combo"]}
 }
@@ -57,6 +59,7 @@ var mastery: int
 var counter: bool
 var blade: int
 var armour: int
+var companion: bool = true
 var progress
 var core_uses: int = 0
 var core_cd: float = 0.0
@@ -119,7 +122,8 @@ func _init(p, opponent: String) -> void:
 	enemy_max = roundf(tune.hp*(1.0+growth*.006))
 	power = 1.0+growth*.0025
 	enemy_hp = enemy_max
-	fire = p.fire
+	companion = p.has_companion()
+	fire = p.fire and companion
 	mastery = p.mastery
 	counter = p.counter
 	blade = p.blade
@@ -202,7 +206,7 @@ func dodge(axis: float = 0.0) -> void:
 func command() -> void:
 	# Also enforced in the simulation, not merely the button.
 	if not fire:
-		notice="%s has no combat affinity yet." % beast_name
+		notice="%s has no combat affinity yet." % beast_name if companion else "You are on your own for now."
 		notice_time=1.6
 		return
 	if spell_cd>0 or stamina<22 or result!=0 or evade>0 or guard: return
@@ -256,7 +260,7 @@ func _land_strike() -> void:
 		var damage=13.0+blade*3
 		if recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback"]: damage*=.62
+		elif kind in ["Thornback","Cinderback","Elder Thornback"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage

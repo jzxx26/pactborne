@@ -21,9 +21,13 @@ A novice adventurer earns a blood pact with a powerless black serpent after savi
 ### Thematic rules
 Kindness earns trust, trust makes the pact possible, effort earns power. The protagonist doesn't get everything because destiny chose them. Rivalries should reflect believable social pressures and conflicting ambitions instead of endless mockery or flat villains. Show ordinary people benefiting from core industry, researchers with good motives, exploitation, and the consequences of choices.
 
+## Approved and implemented names (v1.3.0)
+- **Maren** (approved): blunt, kind herbalist who runs the Brackenreach infirmary; learned from a teacher whose notebooks she keeps.
+- Used in the playable prologue, open to revision: **thornrot** (the wound's infection), **moonmoss** (poultice), **Lanternbloom** (the rare medicinal flower) and the three **waystones** that wake it. The researcher is still unnamed.
+
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
-The current v0.2 intro tells the rescue in four story panels. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.
+Playable since v1.3.0. The original v0.2 intro told the rescue in four story panels, kept as the short version for replays. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.
 
 ### Sequence
 1. **Introduce the world.** The player arrives in or lives near Brackenreach. Establish core-powered technology, ranks, companion bonds and why a normal beast's affinity matters. Teach movement and interaction naturally instead of an overwhelming encyclopedia. The human has no companion yet.

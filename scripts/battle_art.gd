@@ -152,7 +152,7 @@ static func hero(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
-	var size=.86 if boss else .60
+	var size=.86 if boss else (.76 if d.kind=="Elder Thornback" else .60)
 	var pose=Rig.beast_idle(t)
 	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
 	var prep=0.0
@@ -206,6 +206,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		offset.x-=face*11*jolt
 		pose.head-=.16*jolt
 	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
+	if d.kind=="Elder Thornback": tint*=Color(.88,.82,.92)
 	if d.result==1:
 		var fall=smoothstep(0.0,.55,end_time)
 		pose=Rig.beast_pose()
@@ -217,7 +218,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		_dissolve(c,p,boss,end_time)
 	var eye=Rig.beast(c,BEAST_NAMES.get(d.kind,"thornback"),p+offset,size,face,pose,t,tint,frame)
 	if d.result!=1:
-		var glow=Color("#ffb05a") if d.kind!="Thornback" else Color("#c9f07a")
+		var glow=Color("#ffb05a") if not d.kind in ["Thornback","Elder Thornback"] else Color("#c9f07a")
 		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
 		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
 	if d.enraged and d.result!=1:
@@ -237,6 +238,7 @@ static func _dissolve(c:CanvasItem,p:Vector2,boss:bool,age:float) -> void:
 		if u>0.0 and u<1.0: c.draw_circle(p+Vector2(sin(i*5.1)*85,-18-fposmod(i*31.0,75.0)-u*110),3.2*(1-u)+.6,Color(col,(1-u)*.85))
 
 static func companion(c:CanvasItem,p:Vector2,f:float,d,t:float) -> Vector2:
+	if not d.companion: return p
 	var power=0.0
 	if d.fire and d.cast>0: power=sin(clampf(d.cast/.45,0,1)*PI)
 	var mouth=Rig.snake(c,p+Vector2(-92*f,4),.42 if d.fire else .36,f,d.fire,t,2.0 if d.player_moving else 1.0,power,MOON,frame)

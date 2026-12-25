@@ -39,6 +39,8 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.1.0: PC keys shown on screen, right click to strike, Q for Ember, rebindable controls.
 - [x] v1.2.0: faster and tougher opponents with combos and lunges, Sentinel second phase, Fire-scaled Wilds. Tuned with simulated players.
 - [ ] Playtest v1.2.0 difficulty on phone and PC with real players.
+- [x] v1.3.0: playable prologue "The Serpent's Debt" (B1 basics and B2): dialogue, choices, moonmoss, waystone riddle, sneaking glade, egg, pact and assessment.
+- [ ] Playtest the prologue with a new player: pacing, riddle clarity, sneaking.
 - [ ] Chapter One length: extend it with the playable story (B1, B2) rather than more grinding.
 
 ## Milestone A — make existing loot and battles meaningful

@@ -75,7 +75,142 @@ func test_tempo() -> void:
 	var strong=Progress.new();strong.mastery=100
 	check(Duel.new(strong,"Thornback").enemy_max>Duel.new(p,"Thornback").enemy_max and Duel.new(strong,"Training").enemy_max==105,"The Wilds scale with Fire; practice does not")
 
+const Quests = preload("res://scripts/quests.gd")
+
+func test_prologue_rules() -> void:
+	var p=Progress.new()
+	check(p.has_companion() and not p.in_prologue(),"Journeys without prologue data are past the prologue")
+	var legacy=Progress.new()
+	legacy.restore_snapshot({"version":2,"stage":3,"player_name":"Jason","beast_name":"Vesper","affinity_mastery":{"ember":40},"bond":30})
+	check(legacy.has_companion() and legacy.mastery==40 and legacy.bond==30,"Older saves keep their companion and progress")
+	p.start_prologue()
+	check(p.in_prologue() and not p.has_companion(),"A new story begins without a companion")
+	check(not p.complete("hatch") and not p.complete("spar") and p.prologue=="arrive","Steps cannot be skipped or finished early")
+	p.add_item("core_ember",5);p.studied=true;p.stage=3;p.bond=50
+	check(not p.can_study() and not p.can_awaken() and not p.awaken(),"No affinity work before the pact")
+	var d=Duel.new(p,"Thornback");d.command()
+	check(not d.companion and not d.fire and d.casts==0 and d.enemy_hp==d.enemy_max,"No companion acts in battle before the pact")
+	p.bond=0
+	p.reward("Thornback",true,60,0);p.reward("Training",true,100,0)
+	check(p.bond==0,"No bond can grow before there is a companion")
+	check(p.complete("arrive") and p.complete("spar") and not p.complete("patrol"),"The rescue needs a real victory")
+	p.marks["guarded"]=true
+	check(p.complete("patrol") and p.complete("ask") and not p.complete("moss"),"Healing needs moonmoss")
+	check(p.gather_moss(1) and not p.gather_moss(1) and not p.gather_moss(7),"Each clump of moss is gathered once")
+	p.gather_moss(0);p.gather_moss(2)
+	check(p.complete("moss") and p.complete("poultice") and p.complete("night") and p.hp==p.max_hp(),"A night at the infirmary restores health")
+	check(not p.light_stone("sun") and Quests.stones_lit(p.marks)==0,"The wrong waystone stays dark")
+	check(p.light_stone("wave") and not p.light_stone("root") and Quests.stones_lit(p.marks)==0,"A wrong order puts out every stone")
+	p.light_stone("wave");p.light_stone("sun")
+	var half=Progress.from_code(p.to_code())
+	check(half.prologue=="stones" and Quests.stones_lit(half.marks)==2 and half.marks.guarded==true,"Prologue state survives saving")
+	p.light_stone("root")
+	check(p.complete("stones") and not p.complete("bloom") and p.take_bloom() and not p.take_bloom() and p.complete("bloom"),"The Lanternbloom is taken once")
+	p.complete("brew");p.complete("heal")
+	check(not p.complete("hatch"),"Hatching waits for a name")
+	p.set_name("beast","Vesper")
+	check(p.complete("hatch") and p.has_companion() and p.bond==5 and not p.complete("hatch"),"The pact happens once")
+	check(p.complete("assess") and not p.in_prologue(),"The assessment ends the prologue")
+	half.restore_snapshot({"version":2,"stage":1,"prologue":"nonsense","marks":[1]})
+	check(not half.in_prologue() and half.marks.is_empty(),"Unknown prologue data never locks a journey")
+	var w=World.new()
+	var open=true
+	for at in [Quests.HOLLOW,Quests.GLADE]+Quests.MOSS+Quests.STONES.map(func(s): return s.at):
+		for block in w.collision_cache: open=open and not block.has_point(at)
+	check(open,"Every quest place can be reached on foot")
+	# A patient player walks in behind the guardian and out again.
+	var walker=Vector2(2420,1945)
+	var spotted=false
+	for i in range(420):
+		var t=.4+i/60.0
+		walker=w.advance_walk(walker,(Vector2(Quests.GLADE.x-10,1945)-walker).limit_length(1.0) if i<200 else Vector2(-1,0),1.0/60)
+		spotted=spotted or Quests.sees(Quests.elder(t),walker)
+		if i==199: check(walker.distance_to(Quests.GLADE)<96,"The sneaking route reaches the Lanternbloom")
+	check(not spotted,"The Lanternbloom can be taken without a fight")
+	var watcher={"at":Vector2(0,0),"face":1.0}
+	check(Quests.sees(watcher,Vector2(200,20)) and not Quests.sees(watcher,Vector2(-200,0)) and not Quests.sees(watcher,Vector2(40,200)),"The guardian sees ahead, not behind")
+	for id in Quests.TALKS:
+		for line in Quests.talk(id,"A","B",{}):
+			if line[0]=="choice": check(line[1].size()==2,"Both choices exist: "+id)
+			elif "{" in str(line): check(false,"Unfilled words in "+id)
+
+func read_through(g,pick:int=0) -> void:
+	var guard=0
+	while g.mode=="talk" and guard<200:
+		guard+=1
+		if g.talk_lines[g.talk_line][0]=="choice": g.dispatch("choice_%d" % pick)
+		else:
+			g.queue_redraw()
+			await process_frame
+			g.talk_age=999.0
+			g.dispatch("talk_next")
+
+func use(g,at:Vector2) -> void:
+	g.mode="hub"
+	g.hero=at
+	g.refresh_quest()
+	g.dispatch("interact")
+
+func win(g) -> void:
+	g.duel.enemy_hp=0
+	g.duel.result=1
+	g.finish_duel(true)
+	g.result_elapsed=1.0
+	g.dispatch("return")
+
+## The whole rescue, through the same actions a player uses.
+func test_prologue_play(g) -> void:
+	g.model=Progress.new()
+	g.model.set_name("player","Jason")
+	g.world=World.new()
+	g.set_process(false)
+	g.mode="intro";g.dialogue_index=0
+	g.dispatch("next")
+	check(g.mode=="hub" and g.model.prologue=="arrive" and g.model.stage==1,"The opening leads into the playable rescue")
+	var sites={}
+	for site in World.SITES: sites[site.id]=site.at
+	use(g,sites.mentor);check(g.mode=="talk","Ivara speaks first");await read_through(g)
+	g.mode="arena";g.dispatch("train");win(g)
+	check(g.mode=="talk" and g.model.prologue=="patrol","Winning the bout sends the player out");await read_through(g)
+	use(g,Quests.HOLLOW);await read_through(g)
+	check(g.mode=="fight" and g.round_kind=="Thornback" and not g.duel.companion,"The rescue is fought alone")
+	g.duel.result=-1;g.finish_duel(false);g.dispatch("return")
+	check(g.model.prologue=="patrol" and g.mode=="hub","Losing the rescue only means trying again")
+	g.model.hp=100
+	use(g,Quests.HOLLOW);await read_through(g);win(g);await read_through(g,1)
+	check(g.model.prologue=="ask" and g.model.marks.get("wait",false)==true,"The player's choice is remembered")
+	use(g,sites.heal);await read_through(g)
+	for at in Quests.MOSS: use(g,at)
+	use(g,Quests.HOLLOW);await read_through(g)
+	use(g,sites.heal);await read_through(g)
+	check(g.model.prologue=="stones","The search for the cure begins")
+	for stone in Quests.STONES: use(g,stone.at)
+	await read_through(g)
+	check(g.model.prologue=="bloom","Lit stones open the glade")
+	g.world.clock=1.0
+	g.hero=Quests.elder(1.0).at+Vector2(120,0)
+	g.mode="hub"
+	for i in range(60):
+		if g.mode=="hub": g.advance_elder(1.0/60)
+	check(g.mode=="fight" and g.round_kind=="Elder Thornback","Being seen starts the guardian's fight")
+	win(g)
+	check(g.model.marks.get("elder",false)==true and g.mode=="hub","The guardian stays beaten")
+	use(g,Quests.GLADE);await read_through(g)
+	use(g,sites.heal);await read_through(g)
+	use(g,Quests.HOLLOW);await read_through(g)
+	check(g.mode=="intro" and g.dialogue_index==2 and not g.model.has_companion(),"The egg comes only after the cure")
+	g.mode="title";g.dispatch("continue")
+	check(g.mode=="intro" and g.dialogue_index==2,"Closing the game during the hatching resumes it")
+	g.dispatch("next");g.name_edit.text="Vesper";g.confirm_name();g.dispatch("next")
+	check(g.mode=="hub" and g.model.prologue=="assess" and g.model.has_companion(),"Naming and the pact bring the companion")
+	use(g,sites.lab);await read_through(g)
+	check(not g.model.in_prologue() and g.objective().contains("counter"),"Chapter One follows the rescue")
+	use(g,sites.lab)
+	check(g.mode=="lab","Buildings work normally afterwards")
+	g.set_process(true)
+
 func run_tests() -> void:
+	test_prologue_rules()
 	test_tempo()
 	var p=Progress.new()
 	check(not p.can_awaken(),"Awakening starts locked")
@@ -419,11 +554,14 @@ func run_tests() -> void:
 	g.name_edit.text="Jason"
 	g.confirm_name()
 	check(g.mode=="intro" and g.model.player_name=="Jason" and not g.name_edit.visible,"Player name leads to opening story")
-	for i in range(3):g.dispatch("next")
+	g.replaying=true
+	g.dispatch("skip_prologue")
+	for i in range(2):g.dispatch("next")
 	check(g.mode=="name_beast" and g.name_edit.visible,"Beast naming occurs after hatching")
 	g.name_edit.text="Vesper"
 	g.confirm_name()
 	check(g.mode=="intro" and g.dialogue_index==3 and g.model.beast_name=="Vesper","Beast name leads to pact scene")
+	await test_prologue_play(g)
 	g.model=economy
 	g.mode="heal"
 	economy.hp=50
@@ -494,7 +632,7 @@ func run_tests() -> void:
 	_check_keyboard(g)
 	g.queue_free()
 	# The audio thread needs a moment to drop finished playbacks.
-	for i in range(12): await process_frame
+	await create_timer(.6).timeout
 	print("SMOKE TEST COMPLETE: ",failures," failures")
 	quit(1 if failures else 0)
 

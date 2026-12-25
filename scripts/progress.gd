@@ -2,6 +2,7 @@ extends RefCounted
 ## Saveable campaign domain. No scene / UI dependencies.
 const Affinities = preload("res://scripts/affinities.gd")
 const Items = preload("res://scripts/items.gd")
+const Quests = preload("res://scripts/quests.gd")
 const SAVE_PATH = "user://pactborne_save_v1.json"
 # The journey replaced by "Begin new journey" or by a loaded save code.
 const PREVIOUS_PATH = "user://pactborne_save_previous.json"
@@ -35,6 +36,65 @@ var fire_cap: int = 20
 var looted: Dictionary = {}
 var inventory: Dictionary = {}
 var location: Dictionary = {}
+# Where the prologue stands. Journeys saved before it existed are past it.
+var prologue: String = Quests.COMPLETE
+var marks: Dictionary = {}
+
+func in_prologue() -> bool:
+	return prologue!=Quests.COMPLETE
+
+## No companion, command, bond or affinity exists before the pact.
+func has_companion() -> bool:
+	return Quests.order(prologue)>=Quests.order("assess")
+
+func start_prologue() -> void:
+	prologue=Quests.PROLOGUE[0].id
+	marks={}
+
+func can_complete(step: String) -> bool:
+	if not in_prologue() or step!=prologue: return false
+	match step:
+		"spar": return training>=1
+		"patrol": return marks.get("guarded",false)==true
+		"moss": return Quests.moss_count(marks)>=Quests.MOSS.size()
+		"stones": return Quests.stones_lit(marks)>=Quests.STONES.size()
+		"bloom": return marks.get("bloom",false)==true
+		"hatch": return valid_name(beast_name)
+	return true
+
+## Steps finish once, in order, and only when their work is really done.
+func complete(step: String) -> bool:
+	if not can_complete(step): return false
+	prologue=Quests.after(step)
+	match step:
+		"night","brew":
+			# A night at the infirmary.
+			injury=0
+			hp=max_hp()
+		"hatch": bond+=5
+	return true
+
+func gather_moss(index: int) -> bool:
+	var key="moss%d" % index
+	if prologue!="moss" or index<0 or index>=Quests.MOSS.size() or marks.get(key,false)==true: return false
+	marks[key]=true
+	return true
+
+## The right stone catches; the wrong one puts them all out.
+func light_stone(id: String) -> bool:
+	if prologue!="stones": return false
+	var lit=Quests.stones_lit(marks)
+	if lit>=Quests.STONES.size(): return false
+	if Quests.STONES[lit].id==id:
+		marks["stones"]=lit+1
+		return true
+	marks["stones"]=0
+	return false
+
+func take_bloom() -> bool:
+	if prologue!="bloom" or marks.get("bloom",false)==true: return false
+	marks["bloom"]=true
+	return true
 
 static func valid_name(value: String) -> bool:
 	var cleaned=value.strip_edges()
@@ -86,7 +146,7 @@ func save(path: String = SAVE_PATH) -> bool:
 	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true)}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true)}
 
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
@@ -143,7 +203,7 @@ func restore_snapshot(data) -> bool:
 	for key in ["player_name","beast_name"]:
 		var val=str(data.get(key,""))
 		set(key,val.strip_edges() if valid_name(val) else "")
-	for key in ["affinity_mastery","looted","location"]:
+	for key in ["affinity_mastery","looted","location","marks"]:
 		var val=data.get(key,{})
 		set(key,val.duplicate(true) if val is Dictionary else {})
 	# Legacy counts are never silently turned into scarce elemental cores.
@@ -157,6 +217,9 @@ func restore_snapshot(data) -> bool:
 		add_item("core_legacy",maxi(0,int(data.get("cores",0))))
 		if not data.has("affinity_mastery") and data.get("fire",false)==true:
 			mastery=maxi(1,int(data.get("mastery",1)))
+	# An unknown step must never lock a journey: treat it as finished.
+	prologue=str(data.get("prologue",Quests.COMPLETE))
+	if Quests.find(prologue).is_empty(): prologue=Quests.COMPLETE
 	mastery=mastery
 	var minimum_cap=maxi(20,ceili(mastery/20.0)*20)
 	fire_cap=clampi(maxi(minimum_cap,int(data.get("fire_cap",20))),20,100)
@@ -186,10 +249,10 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	if kind == "Training":
 		if won:
 			training += 1
-			bond += 5
+			if has_companion(): bond += 5
 			coins += 8
 			practice(casts,2)
-		return ("Training complete. Bond +5, coins +8. "+mastery_note(mastery-starting_mastery,casts)).strip_edges() if won else "Training ended. No injuries or lost resources."
+		return ("Training complete. "+("Bond +5, coins" if has_companion() else "Coins")+" +8. "+mastery_note(mastery-starting_mastery,casts)).strip_edges() if won else "Training ended. No injuries or lost resources."
 	hp = clampi(remaining_hp, 1, max_hp())
 	if not won:
 		injury = mini(injury + 1, 5)
@@ -203,14 +266,14 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	var herbs = victories%3==0
 	if herbs: add_item("herb")
 	coins += 18 if kind == "Ember Sentinel" else 12
-	bond += 8
+	if has_companion(): bond += 8
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = 4
 	elif stage < 3: stage = 3
-	return ("+%d %s%s · +%d coins · +8 bond · +1 twig%s\n" % [gain,Items.item_name(core_id),"" if gain==1 else "s",18 if kind=="Ember Sentinel" else 12," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
+	return ("+%d %s%s · +%d coins%s · +1 twig%s\n" % [gain,Items.item_name(core_id),"" if gain==1 else "s",18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
-	return count_item("core_ember")>=1 and not studied
+	return has_companion() and count_item("core_ember")>=1 and not studied
 
 func study() -> bool:
 	if not can_study(): return false
@@ -225,7 +288,7 @@ func calibrate_legacy() -> bool:
 	return true
 
 func can_awaken() -> bool:
-	return stage>=3 and count_item("core_ember")>=int(Affinities.DEFINITIONS["ember"]["core_cost"]) and bond>=int(Affinities.DEFINITIONS["ember"]["minimum_bond"]) and studied and not fire
+	return has_companion() and stage>=3 and count_item("core_ember")>=int(Affinities.DEFINITIONS["ember"]["core_cost"]) and bond>=int(Affinities.DEFINITIONS["ember"]["minimum_bond"]) and studied and not fire
 
 func awaken() -> bool:
 	if not can_awaken(): return false
