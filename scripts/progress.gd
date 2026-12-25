@@ -207,7 +207,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = 4
 	elif stage < 3: stage = 3
-	return ("+%d %s · +%d coins · +8 bond · +1 twig%s\n" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
+	return ("+%d %s%s · +%d coins · +8 bond · +1 twig%s\n" % [gain,Items.item_name(core_id),"" if gain==1 else "s",18 if kind=="Ember Sentinel" else 12," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
 	return count_item("core_ember")>=1 and not studied

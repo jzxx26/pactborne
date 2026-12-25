@@ -13,7 +13,7 @@ const LOOPS = ["title","explore","battle","river","forest"]
 const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_stone":-15.0,"step_wood":-14.0,"swing":-8.0,"dodge":-6.0,
 	"growl":-6.0,"roar":-2.0,"creak":-8.0,"pickup":-6.0,"coins":-9.0,"heal":-6.0,"victory":-3.0,"defeat":-3.0,"claw":-5.0,"forge":-6.0,"hurt":-2.0}
 # Which song and how much forest each screen wants.
-const SCENES = {"title":"title","confirm_new":"title","settings":"title","intro":"title","name_player":"title","name_beast":"title",
+const SCENES = {"title":"title","confirm_new":"title","settings":"title","controls":"title","intro":"title","name_player":"title","name_beast":"title",
 	"hub":"explore","arena":"explore","lab":"explore","mentor":"explore","heal":"explore","terminal":"explore","inventory":"explore","guide":"explore","forge":"explore",
 	"fight":"battle","result":"","awakening":""}
 var streams: Dictionary = {}
@@ -122,7 +122,7 @@ func listen(duel) -> void:
 	if duel.cast>_cast:
 		play("fire_cast")
 		if duel.cast_hit: play("fire_hit",1.0,.04)
-	if duel.warning>0 and _warning<=0:
+	if duel.warning>_warning:
 		if wooden: play("creak",.8 if duel.heavy else 1.0)
 		elif duel.heavy: play("roar",.80 if boss else 1.0)
 		else: play("growl",.72 if boss else 1.0)
@@ -133,6 +133,9 @@ func listen(duel) -> void:
 	for event in duel.effects:
 		if event.age!=0.0: continue
 		match event.kind:
+			"ignite":
+				play("roar",.62)
+				play("fire_hit",.7)
 			"strike": play("wood_hit" if wooden else "hit")
 			"counter": play("counter")
 			"hurt": play("hurt")

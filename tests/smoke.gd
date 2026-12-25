@@ -5,6 +5,7 @@ const World = preload("res://scripts/world.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const BattleArt = preload("res://scripts/battle_art.gd")
 const Sound = preload("res://scripts/sound.gd")
+const Bindings = preload("res://scripts/bindings.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
@@ -42,7 +43,40 @@ func skilled_fight(p, kind: String):
 		d.step(.045)
 	return d
 
+func test_tempo() -> void:
+	var p=Progress.new();p.mastery=20
+	for kind in Duel.TUNING:
+		var t=Duel.TUNING[kind]
+		check(minf(t.light,minf(t.heavy,t.chain))>=.38 and (t.lunge==0 or t.lunge>=.5),kind+" leaves time to react to every attack")
+	var order=[Duel.TUNING["Training"],Duel.TUNING["Thornback"],Duel.TUNING["Cinderback"],Duel.TUNING["Ember Sentinel"]]
+	var rising=true
+	for i in range(3): rising=rising and order[i+1].light<order[i].light and order[i+1].hp>order[i].hp and order[i+1].damage>order[i].damage
+	check(rising,"Opponents get faster, tougher and stronger in order")
+	var d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=590
+	d._wind_up("combo");d.warning=.01
+	d.guard=true;d.stamina=5.0;d.step(.02)
+	check(d.hp==d.max_hp and d.stamina>5 and d.warning>0 and not d.heavy,"A perfect guard needs no stamina and a combo follows up lightly")
+	d.guard=false;d.warning=.01;d.step(.02)
+	check(d.hp<d.max_hp and d.recovering>0 and d.chain==0,"A combo ends in an opening")
+	d=Duel.new(p,"Cinderback");d.player_x=300;d.enemy_x=650;d.timer=-.44;d.step(.02)
+	check(d.lunging and d.warning>0,"Staying at range invites a lunge")
+	while d.warning>0: d.step(1.0/60)
+	check(d.hp<d.max_hp,"An unanswered lunge connects")
+	d=Duel.new(p,"Ember Sentinel");d.enemy_hp=d.enemy_max*.5;d.step(.01)
+	check(d.enraged and d.roar>0 and d.warning==0,"The Sentinel ignites at half health")
+	var before=d.tune.light
+	var attacked=false
+	d.player_x=d.enemy_x-200
+	for i in range(240):
+		d.step(1.0/60)
+		attacked=attacked or d.warning>0
+	check(before<Duel.TUNING["Ember Sentinel"].light and d.roar==0 and attacked,"The second phase is faster and happens once")
+	check(not Duel.new(p,"Ember Sentinel").enraged and Duel.TUNING["Ember Sentinel"].hp==420,"Phase two never leaks into the next fight")
+	var strong=Progress.new();strong.mastery=100
+	check(Duel.new(strong,"Thornback").enemy_max>Duel.new(p,"Thornback").enemy_max and Duel.new(strong,"Training").enemy_max==105,"The Wilds scale with Fire; practice does not")
+
 func run_tests() -> void:
+	test_tempo()
 	var p=Progress.new()
 	check(not p.can_awaken(),"Awakening starts locked")
 	var old_save=Progress.new()
@@ -457,6 +491,7 @@ func run_tests() -> void:
 	await _check_touch(g)
 	_check_v1_safety(g)
 	_check_sound(g)
+	_check_keyboard(g)
 	g.queue_free()
 	# The audio thread needs a moment to drop finished playbacks.
 	for i in range(12): await process_frame
@@ -730,3 +765,59 @@ func _check_sound(g) -> void:
 	for i in range(20): volume.change_volume("music_volume",1)
 	s.apply(volume)
 	check(silent and volume.music_volume==1.0 and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")),"Volume sliders clamp, and zero is silent for that bus only")
+
+func _key(g,code:int) -> void:
+	var event=InputEventKey.new()
+	event.physical_keycode=code
+	event.pressed=true
+	g._input(event)
+
+func _click(g,button:int,pos:Vector2) -> void:
+	var event=InputEventMouseButton.new()
+	event.button_index=button
+	event.position=g.to_global(pos)
+	event.pressed=true
+	g._input(event)
+
+func _check_keyboard(g) -> void:
+	var b=Bindings.new()
+	var complete=true
+	for entry in Bindings.ACTIONS: complete=complete and b.keys.has(entry[0]) and not b.label(entry[0]).is_empty()
+	check(complete and b.keys.size()==Bindings.ACTIONS.size() and b.action_for(KEY_Q)=="command" and b.action_for(-MOUSE_BUTTON_RIGHT)=="strike" and b.action_for(KEY_J)=="strike","Q commands Ember, right click strikes, and old keys still work")
+	b.rebind("command",KEY_SPACE)
+	check(b.keys.command==KEY_SPACE and b.keys.guard==KEY_Q,"Taking a used key swaps the two controls")
+	b.rebind("heal_core",KEY_J)
+	check(b.action_for(KEY_J)=="heal_core" and not b.rebind("strike",KEY_ESCAPE) and not b.rebind("strike",-MOUSE_BUTTON_LEFT),"A chosen key beats an alternate; menu keys stay reserved")
+	var copy=Bindings.new()
+	copy.restore(JSON.parse_string(JSON.stringify(b.keys)))
+	var same=true
+	for action in b.keys: same=same and copy.keys[action]==b.keys[action]
+	copy.restore({"strike":"nonsense","guard":KEY_ESCAPE})
+	check(same and copy.keys==Bindings.DEFAULTS,"Custom keys survive a restart; bad data falls back to defaults")
+
+	var kept=g.settings
+	g.settings=Settings.new()
+	g.release_all()
+	g.mode="hub"
+	g.hero=World.SITES[0].at
+	_key(g,KEY_E)
+	check(g.mode=="arena" and not g.touch_mode,"Interact key opens a building and hides the joystick")
+	g.start_duel("Ember Sentinel")
+	g.duel.fire=true
+	_click(g,MOUSE_BUTTON_RIGHT,Vector2(640,360))
+	check(g.duel.swing>0 and g.joy_index==-99,"Right click strikes without creating a joystick")
+	g.duel.swing=0
+	g.duel.attack_cd=0
+	_click(g,MOUSE_BUTTON_LEFT,g.bounds.position+Vector2(300,420))
+	check(g.duel.swing>0 and g.joy_index==-99,"Left click on the scene also strikes")
+	_key(g,KEY_Q)
+	check(g.duel.cast>0,"Q casts Ember")
+	_key(g,KEY_ESCAPE)
+	check(g.mode=="fight","Escape never abandons a fight")
+	g.mode="controls"
+	g.dispatch("bind_command")
+	_key(g,KEY_ESCAPE)
+	var cancelled:bool=g.rebinding.is_empty() and g.settings.bindings.keys.command==KEY_Q
+	check(cancelled and g.mode=="controls","Escape cancels a key change")
+	g.settings=kept
+	g.mode="title"
