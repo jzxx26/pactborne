@@ -1,0 +1,334 @@
+extends RefCounted
+## Sprite-rig combat presentation and short-lived, deterministic effects.
+## All poses consume simulation state; never determine damage or collision.
+const Art = preload("res://scripts/art.gd")
+const Woodland = preload("res://scripts/woodland_art.gd")
+const Rig = preload("res://scripts/sprite_rig.gd")
+const INK = Color("#101c25")
+const GOLD = Color("#ffd98f")
+const FIRE = Color("#ff9b52")
+const MINT = Color("#8ee6df")
+const HERO_SCALE = .60
+const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel"}
+## Cool moonlight multiplies the daylight sprites into the arena painting.
+const MOON = Color(.90,.96,1.06)
+## Shake transform shared by every rig drawn in the current frame.
+static var frame: Transform2D = Transform2D.IDENTITY
+static var _glow: Texture2D
+
+static func glow(c:CanvasItem,at:Vector2,size:float,col:Color) -> void:
+	if _glow==null: _glow=Woodland.glow_texture()
+	Woodland.glow(c,_glow,at,Vector2.ONE*size,col)
+
+static func flash_tint(amount:float) -> Color:
+	# Values above one push the sprite towards white for a readable hit flash.
+	return Color(MOON.r+amount*1.35,MOON.g+amount*1.25,MOON.b+amount*1.2)
+
+## Tapered, fading blade trail between two absolute sword angles.
+static func slash(c:CanvasItem,center:Vector2,face:float,from:float,to:float,radius:float,alpha:float) -> void:
+	var steps=18
+	for layer in range(2):
+		var points=PackedVector2Array()
+		var colors=PackedColorArray()
+		var indices=PackedInt32Array()
+		for i in range(steps+1):
+			var u=float(i)/steps
+			var dir=Vector2.from_angle(lerpf(from,to,u))*Vector2(face,1)
+			var width=(50.0 if layer==0 else 17.0)*pow(u,1.2)
+			var col=Color(.55,.80,1.0,alpha*.60*u) if layer==0 else Color(1,.98,.90,alpha*u*u)
+			points.append(center+dir*radius)
+			points.append(center+dir*(radius-width))
+			colors.append(col)
+			colors.append(Color(col,0.0 if layer==0 else col.a*.3))
+			if i<steps: indices.append_array(PackedInt32Array([i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2]))
+		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),indices,points,colors)
+
+static func stance(t:float) -> Dictionary:
+	var pose=Rig.rest_pose()
+	var breath=sin(t*3.2)
+	pose.hip=Vector2(-3,0)
+	pose.near=-.34
+	pose.near_knee=.26
+	pose.far=.42
+	pose.far_knee=.12
+	pose.lean=.10+.018*breath
+	pose.head=-.06+.02*sin(t*3.2-.6)
+	pose.arm=1.12+.05*breath
+	pose.fore=.10+.05*breath
+	pose.blade=-.82+.05*sin(t*3.2-.5)
+	pose.off_arm=2.0
+	pose.off_fore=.55
+	pose.cape=.08
+	return pose
+
+static func hero_pose(d,t:float,end_time:float) -> Dictionary:
+	var pose=stance(t)
+	if d.player_moving and d.swing<=0 and d.evade<=0:
+		var walk=Rig.walk_pose(d.player_stride,t)
+		for key in ["near","near_knee","far","far_knee","cape","flutter"]: pose[key]=walk[key]
+		pose.lean+=.06
+	if d.result==-1 and d.hp<=0:
+		var fall=smoothstep(0.0,.55,end_time)
+		var down=stance(0.0)
+		down.near=.9; down.near_knee=1.75; down.far=.75; down.far_knee=1.65
+		down.lean=.62; down.head=.42; down.arm=1.5; down.fore=1.3; down.blade=1.15
+		down.off_arm=1.45; down.off_fore=1.3; down.cape=-.25
+		return Rig.blend(pose,down,fall)
+	if d.evade>0:
+		var u=clampf((.38-d.evade)/.38,0,1)
+		var tuck=sin(u*PI)
+		var roll=Rig.rest_pose()
+		roll.near=1.55; roll.near_knee=2.0; roll.far=1.35; roll.far_knee=1.9
+		roll.lean=.75; roll.head=.45; roll.arm=1.0; roll.fore=.2; roll.blade=2.4
+		roll.off_arm=.9; roll.off_fore=.6; roll.cape=.5; roll.flutter=2.2; roll.lift=84.0
+		pose=Rig.blend(pose,roll,pow(tuck,.6))
+		pose.spin=TAU*smoothstep(.04,.88,u)
+		return pose
+	if d.swing>0:
+		var e:float=.38-d.swing
+		var high:bool=d.strike_index%2==1
+		var wind=pose.duplicate()
+		var hit=pose.duplicate()
+		wind.near=-.22; wind.near_knee=.42; wind.far=.18; wind.far_knee=.30; wind.hip=Vector2(-12,0)
+		wind.lean=-.16; wind.head=.06; wind.off_arm=1.2; wind.off_fore=.3; wind.cape=-.05
+		hit.near=-.72; hit.near_knee=.16; hit.far=.78; hit.far_knee=.30; hit.hip=Vector2(20,0)
+		hit.lean=.30; hit.head=-.16; hit.off_arm=2.5; hit.off_fore=1.7; hit.cape=.55; hit.flutter=2.4
+		if high:
+			wind.arm=-2.05; wind.fore=-2.2; wind.blade=-2.75
+			hit.arm=.50; hit.fore=.42; hit.blade=.72
+		else:
+			wind.arm=1.95; wind.fore=2.05; wind.blade=2.55
+			hit.arm=-.35; hit.fore=-.50; hit.blade=-.92
+		# Contact sits on the model's .19-second hit.
+		if e<.12: pose=Rig.blend(pose,wind,ease(e/.12,.45))
+		elif e<.21: pose=Rig.blend(wind,hit,smoothstep(.12,.21,e))
+		else: pose=Rig.blend(hit,pose,smoothstep(.27,.38,e))
+	elif d.guard:
+		pose.near=-.50; pose.near_knee=.62; pose.far=.55; pose.far_knee=.55
+		pose.lean=.16; pose.head=-.10; pose.arm=.62; pose.fore=-.35; pose.blade=-1.62
+		pose.off_arm=.75; pose.off_fore=-.45
+	elif d.hit_flash>0:
+		var recoil=sin(clampf(d.hit_flash/.25,0,1)*PI*.5)
+		pose.hip.x-=16*recoil
+		pose.lean-=.42*recoil
+		pose.head-=.26*recoil
+		pose.arm+=.7*recoil
+		pose.blade+=.9*recoil
+		pose.far+=.3*recoil
+	elif d.result==1:
+		var lift=smoothstep(0.0,.55,end_time)
+		var cheer=Rig.idle_pose(t)
+		cheer.arm=-1.15; cheer.fore=-1.35; cheer.blade=-1.50; cheer.head=-.10
+		pose=Rig.blend(pose,cheer,lift)
+	return pose
+
+static func hero(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
+	var face:float=d.dodge_face if d.evade>0 else d.direction()
+	var pose=hero_pose(d,t,end_time)
+	if d.evade>0:
+		# Afterimages mark the path without implying a moved hitbox.
+		var u=clampf((.38-d.evade)/.38,0,1)
+		for i in range(3):
+			var back=lerpf(d.dodge_origin,p.x,float(i)/3.0)
+			if absf(back-p.x)>14: Rig.hero(c,Vector2(back,p.y),HERO_SCALE,face,pose,t,Color(.45,.80,1.0,.20*(1-u)*(i+1)/2.0),frame)
+	var at=Rig.hero(c,p,HERO_SCALE,face,pose,t,flash_tint(d.hit_flash/.25 if d.hit_flash>0 else 0.0),frame)
+	if d.swing>0:
+		var e:float=.38-d.swing
+		var high:bool=d.strike_index%2==1
+		var from=-2.75 if high else 2.55
+		var to=.72 if high else -.92
+		var sweep=smoothstep(.12,.21,e)
+		var alpha=1.0 if e<.22 else 1.0-smoothstep(.22,.34,e)
+		var start=lerpf(from,to,smoothstep(.19,.36,e))
+		var stop=lerpf(from,to,sweep)
+		if sweep>.05 and absf(stop-start)>.05: slash(c,at.shoulder+Vector2(14*face,4),face,start,stop,91.0,alpha)
+	if d.guard and d.evade<=0 and d.result==0:
+		var center=p+Vector2(26*face,-66)
+		for i in range(3):
+			c.draw_arc(center,50+i*3,-1.2 if face>0 else PI-1.2,1.2 if face>0 else PI+1.2,24,Color(.55,.92,1.0,[.75,.28,.12][i]),[2.5,5.0,8.0][i],true)
+		var glint=.5+.5*sin(t*9.0)
+		c.draw_circle(at.tip,3+glint*2,Color(.8,1,1,.5))
+
+static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
+	var face:float=-d.direction()
+	var boss:bool=d.kind=="Ember Sentinel"
+	var size=.86 if boss else .60
+	var pose=Rig.beast_idle(t)
+	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
+	var prep=0.0
+	var offset=Vector2.ZERO
+	if d.warning>0:
+		var duration:float=1.04 if d.heavy else (.63 if boss else .82)
+		prep=smoothstep(0.0,1.0,1-d.warning/duration)
+		if d.heavy:
+			# Rear up: unmistakably different from the light head-butt.
+			pose.tilt=-.34*prep
+			pose.head=-.20*prep
+			pose.lift=[34.0*prep,26.0*prep,0.0,0.0]
+			pose.swing=[16.0*prep,10.0*prep,0.0,0.0]
+			offset=Vector2(-14*face,2)*prep
+		else:
+			pose.crouch=16*prep
+			pose.surge=-15*prep
+			pose.head=.30*prep
+			offset=Vector2(-10*face,0)*prep
+		var tremble=sin(t*46.0)*1.6*prep*prep
+		offset.x+=tremble
+	elif d.enemy_impact>0:
+		face=d.impact_face
+		var snap=sin(clampf(d.enemy_impact/.32,0,1)*PI*.62)
+		pose.surge=30*snap
+		pose.crouch=(20.0 if d.impact_heavy else 4.0)*snap
+		pose.head=(-.10 if d.impact_heavy else -.38)*snap
+		pose.swing=[26*snap,20*snap,-16*snap,-20*snap]
+		offset=Vector2(face*(30 if d.impact_heavy else 22)*snap,0)
+	elif d.recovering>0:
+		# Panting with a lowered head advertises the opening.
+		var tired=minf(1.0,d.recovering*2.5)
+		pose.crouch=11*tired+3*sin(t*9.0)*tired
+		pose.head=.26*tired
+	if d.enemy_flash>0:
+		var jolt=clampf(d.enemy_flash/.18,0,1)
+		offset.x-=face*11*jolt
+		pose.head-=.16*jolt
+	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
+	if d.result==1:
+		var fall=smoothstep(0.0,.55,end_time)
+		pose=Rig.beast_pose()
+		pose.crouch=46*fall
+		pose.head=.42*fall
+		pose.swing=[34*fall,26*fall,-30*fall,-34*fall]
+		pose.squash=1.0-.16*fall
+		tint=tint.lerp(Color(.42,.45,.52),fall)
+		_dissolve(c,p,boss,end_time)
+	var eye=Rig.beast(c,BEAST_NAMES.get(d.kind,"thornback"),p+offset,size,face,pose,t,tint,frame)
+	if d.result!=1:
+		var glow=Color("#ffb05a") if d.kind!="Thornback" else Color("#c9f07a")
+		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
+		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
+	if boss and d.result!=1:
+		for i in range(12):
+			var u=fposmod(t*.42+i*.137,1.0)
+			c.draw_circle(p+Vector2(sin(i*7.3+t)*92,-30-u*165),1.2+2.0*(1-u),Color(1,.55+.25*sin(i),.22,(1-u)*.8))
+
+static func _dissolve(c:CanvasItem,p:Vector2,boss:bool,age:float) -> void:
+	var col=FIRE if boss else Color("#cfe39a")
+	for i in range(26):
+		var u=clampf(age*1.1-fposmod(i*.618,1.0)*.5,0.0,1.0)
+		if u>0.0 and u<1.0: c.draw_circle(p+Vector2(sin(i*5.1)*85,-18-fposmod(i*31.0,75.0)-u*110),3.2*(1-u)+.6,Color(col,(1-u)*.85))
+
+static func companion(c:CanvasItem,p:Vector2,f:float,d,t:float) -> Vector2:
+	var power=0.0
+	if d.fire and d.cast>0: power=sin(clampf(d.cast/.45,0,1)*PI)
+	var mouth=Rig.snake(c,p+Vector2(-92*f,4),.42 if d.fire else .36,f,d.fire,t,2.0 if d.player_moving else 1.0,power,MOON,frame)
+	if d.fire and d.cast>0:
+		for i in range(3): c.draw_circle(mouth,7+i*8+power*5,Color(1,.5+.12*(2-i),.2,[.6,.25,.10][i]*power))
+	return mouth
+
+static func fire_stream(c:CanvasItem,mouth:Vector2,d) -> void:
+	if not d.fire or d.cast<=0: return
+	var alpha:float=clampf(d.cast/.20,0,1)
+	var reach:float=clampf((.45-d.cast)/.12,0,1)
+	var target=mouth.lerp(Vector2(d.cast_target,478),reach)
+	# Overlapping soft puffs: red outer heat, orange body and a pale core.
+	for layer in range(3):
+		for i in range(34):
+			var u=fposmod(i/34.0+(.45-d.cast)*2.4,1.0)
+			var width=lerpf(9.0,30.0,u)
+			var pt=mouth.lerp(target,u)+Vector2(0,-sin(u*PI)*34)
+			pt+=Vector2(sin(i*4.2+d.cast*31),cos(i*3.1+d.cast*27))*width*.34
+			var col:Color=[Color(.95,.20,.05,.34),Color(1,.50,.12,.62),Color(1,.93,.62,.85)][layer]
+			glow(c,pt,width*[4.2,2.6,1.25][layer],Color(col,col.a*alpha*(1.0-u*.25)))
+	if reach>=1.0 and d.cast_hit:
+		glow(c,target,210,Color(1,.55,.18,.75*alpha))
+		for i in range(12):
+			var dir=Vector2.from_angle(i*TAU/12.0+.3)
+			var far=(.33-d.cast)*260.0*(.6+.4*sin(i*5.0))
+			c.draw_circle(target+dir*far+Vector2(0,far*far*.004),2.6*alpha,Color(1,.80,.40,alpha))
+
+## Camera kick derived from recent impacts, so replaying state is identical.
+static func shake(d) -> Vector2:
+	var power=0.0
+	for event in d.effects:
+		if event.age>.26: continue
+		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0}.get(event.kind,0.0)
+		power=maxf(power,strength*pow(1.0-event.age/.26,2.0))
+	var wobble:float=d.effects[-1].age*95.0 if not d.effects.is_empty() else 0.0
+	return Vector2(sin(wobble),cos(wobble*1.37)*.6)*power
+
+## Seconds to freeze the presentation and simulation together on contact.
+static func hit_stop(kind_id:String) -> float:
+	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03}.get(kind_id,0.0)
+
+static func warning_ground(c:CanvasItem,d) -> void:
+	if d.warning<=0 or d.result!=0:return
+	var reach:float=225 if d.heavy else 165
+	var duration:float=1.04 if d.heavy else (.63 if d.kind=="Ember Sentinel" else .82)
+	var ratio:float=1-clampf(d.warning/duration,0,1)
+	var col=Color(1,.30,.18,.85) if d.heavy else Color(.98,.69,.28,.82)
+	var floor_y:float=555
+	var start_x:float=maxf(85,d.enemy_x-reach)
+	var end_x:float=minf(1195,d.enemy_x+reach)
+	var span=end_x-start_x
+	c.draw_rect(Rect2(start_x,floor_y-4,span,14),Color(col,0.085))
+	c.draw_line(Vector2(start_x,floor_y+10),Vector2(end_x,floor_y+10),Color(col,.28+.40*ratio),2,true)
+	for x in [start_x,end_x]:
+		c.draw_line(Vector2(x,floor_y-7),Vector2(x,floor_y+12),col,3,true)
+	var fill_x:float=span*ratio
+	c.draw_rect(Rect2(start_x,floor_y+9,fill_x,3),col)
+
+static func effects(c:CanvasItem,d) -> void:
+	for event in d.effects:
+		var age:float=event.age
+		var a:float=clampf(1-age/.82,0,1)
+		var x:float=event.x
+		var pos=Vector2(x,474)
+		var kind:String=event.kind
+		var color:Color=FIRE if kind in ["fire","hurt"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
+		if kind=="enemy_swing":
+			if age<.28:
+				# Three raking claw marks, plus a ground burst for heavy slams.
+				var grow=clampf(age/.07,0,1)
+				var fade=1.0-smoothstep(.08,.28,age)
+				var reach=1.35 if d.impact_heavy else 1.0
+				for claw in range(3):
+					var top=Vector2(x+event.face*(62+claw*19),428-claw*5)
+					var sweep=PackedVector2Array()
+					for i in range(9):
+						var u=i/8.0*grow
+						sweep.append(top+Vector2(event.face*(sin(u*PI*.75)*30-u*8),u*92)*reach)
+					for i in range(8):
+						var body=sin((i+.5)/8.0*PI)
+						c.draw_line(sweep[i],sweep[i+1],Color(1,.42,.20,.50*fade),3+11*body,true)
+						c.draw_line(sweep[i],sweep[i+1],Color(1,.93,.80,fade),1+4*body,true)
+				if d.impact_heavy:
+					for i in range(14):
+						var side=-1.0 if i%2 else 1.0
+						var v=Vector2(event.face*70+side*(18+i*9)*(.4+age*4.0),-sin(age/.28*PI)*(10+i*5%31))
+						glow(c,Vector2(x,550)+v,26+age*50,Color(.72,.62,.48,.50*fade))
+			continue
+		if kind=="dodge":
+			for i in range(7):
+				var dust=Vector2(x-event.face*(8+i*7)*age*5,548-age*(8+i%3*11))
+				c.draw_circle(dust,4+i%3,Color(.76,.77,.64,a*.35))
+			continue
+		var early:float=clampf(1-age/.31,0,1)
+		if early>0 and kind!="miss":
+			var radius:float=14+age*100
+			if kind in ["perfect_guard","block"]:
+				c.draw_arc(pos,radius+17,0,TAU,36,Color(color,early*.9),4,true)
+			else:
+				c.draw_circle(pos,9+early*12,Color(color,early*.23))
+				for i in range(10):
+					var dir=Vector2.from_angle(float(i)*TAU/10.0+.21)
+					var point=pos+dir*(18+age*(110+i%3*35))
+					c.draw_line(point,point+dir*(5+early*13),Color(color,early*.95),2.0+early*2.0,true)
+		var label:String=""
+		if event.amount>0: label=("-" if kind=="hurt" else "")+str(roundi(event.amount))
+		elif kind=="perfect_guard": label="PERFECT"
+		elif kind=="block": label="BLOCK"
+		elif kind=="miss": label="EVADED"
+		if label!="":
+			var q=pos+Vector2(0,-56-age*62)
+			Art.centered(c,q+Vector2(1,2),label,28 if event.amount>0 else 19,Color(INK,a))
+			Art.centered(c,q,label,28 if event.amount>0 else 19,Color(color,a))

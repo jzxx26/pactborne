@@ -13,14 +13,14 @@ godot --path .
 If the executable on your machine is `godot4`, substitute it. Smoke tests use a SceneTree entry point and return a nonzero code for failures. CI also rejects script/parse/load errors printed to the log. Run tests after every substantive change; don't claim headless tests checked actual phone rendering or finger ergonomics.
 
 ### Controls
-- Exploration: drag joystick or WASD/arrows, contextual Interact / E.
-- Fight: joystick left/right or A/D, J strike, K command companion (locked before Fire), L evade, Space guard. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same.
+- Exploration: drag anywhere on the left side, or WASD/arrows. Use the action button, tap the highlighted target, or E. Items are picked up by walking over them.
+- Fight: joystick left/right or A/D, J strike, K command companion (locked before Fire), L evade, Space guard. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same; retreat is a half-second hold.
 - Desktop F11 toggles full screen; Android uses landscape immersive mode. On Android system gesture bars may still be controlled by the OS.
 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.2.1`, version code 3 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.0.0`, version code 17 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -29,31 +29,33 @@ Android package `dev.jzxx.pactborne`, current export `0.2.1`, version code 3 at 
 | `project.godot`, `export_presets.cfg` | Engine, rendering, adaptive viewport, orientation, exports |
 | `scenes/main.tscn` | Main Node2D |
 | `scripts/game.gd` | Game mode/state routing, drawing and UI hit rectangles, input, hero/companion movement, dialogs, interaction, saves, battle orchestration |
-| `scripts/world.gd` | Region data, collision, camera, visible roaming encounters, loot, location lookup and procedural world art |
+| `scripts/world.gd` | Region data, collision, camera, visible roaming encounters, loot, location lookup and atlas-based world art |
 | `scripts/progress.gd` | Saveable local campaign state and authoritative progression/economy methods; no scene/UI dependency |
 | `scripts/duel.gd` | RefCounted battle simulation (HP/stamina/positions/attacks, command gating, telegraphs, timings, result); no UI reliance |
 | `scripts/affinities.gd` | Stable affinity definitions (currently Fire/`ember` playable; future Water/Air/Ice entries) |
 | `scripts/art.gd` | CanvasItem drawing helpers and temporary procedural illustration |
+| `scripts/woodland_art.gd` | Sprite/terrain atlas region rendering, directional explorer poses and illustrated battle backdrop |
+| `scripts/battle_art.gd` | Articulated combat poses, visual dodge interpolation, telegraph and impact/Fire effects from simulation state |
 | `tests/smoke.gd` | Headless simulation, progression, world, render-mode and joystick checks |
 
-The prototype has few scenes and all visuals are procedural. This was a speed decision, not a requirement for production. Use incremental improvements: extract domain systems or components where useful, keep boundaries/testability and avoid a speculative full rewrite. Godot nodes, Control scenes, animation and TileMaps can replace provisional drawing in scoped work without changing the design.
+The prototype has few scenes. Woodland art uses original raster texture atlases and a blended world-space ground shader; remaining menus and combat actors still use procedural drawing. See the asset README for source details. Use incremental improvements: extract domain systems or components where useful, keep boundaries/testability and avoid a speculative full rewrite. Godot nodes, Control scenes, animation and TileMaps can replace provisional drawing in scoped work without changing the design.
 
 ### State and data today
 - Modes: title → intro → hub (the continuous world, not a menu) → facilities/terminal or fight → result → hub, plus awakening screen.
 - 3200×2000 world-space district with deterministic layout, river bridge, site/encounter/pickup records. Camera follows within boundaries. Defeated common enemies reappear after about 50 exploration seconds; the regional boss is gated after completion. Current pickup IDs are one-time and persistent.
 - Logical reference viewport 1280×720; canvas stretch with aspect `expand` exposes more horizontal/vertical space at other ratios. `update_layout()` and `bounds` in game.gd define screen-space drawing and hit testing; `to_local()` maps touch/mouse events. World coordinates must stay independent of camera offset. Anchor joystick/HUD to adaptive bounds; don't reintroduce fixed 16:9 bars and don't position action buttons under system cutouts.
-- `Progress` saves JSON at `user://pactborne_save_v1.json`; current schema version 1. Stores campaign stage, HP/injury, generic numeric cores, coins, affinity mastery dictionary, bond, training/victories, learned/researched flags, blade tier, looted IDs, item counts and location. `fire` and `mastery` are compatibility properties over `affinity_mastery["ember"]`.
+- `Progress` saves JSON at `user://pactborne_save_v1.json`; current schema version 2 (same filename). Stores names, stage, HP/injury, typed inventory, coins, mastery and cap, bond, training/victories, flags, blade/armour tiers, looted IDs and location. v1 numeric cores migrate once into `core_legacy`; lab calibration converts that stack 1:1 to Fire. Existing mastery rounds the cap upward to its next 20-point threshold. Saves replace the destination using a temporary file. `fire` and `mastery` are compatibility properties over `affinity_mastery["ember"]`.
 - Current stages: 0 new/title, 1 after intro, ≥3 after first field win, 4 Ember Sentinel victory. Stage 2 isn't a reliable independent quest step; migrate to explicit quest flags as content grows. New Journey replaces progress once saved.
 - Battle simulation initialized from Progress. Training uses safe health; resolution returns field HP, awards loot and updates injury / stage. Preserve the separation between simulation/actions and presentation. Model validation matters even if a button is greyed out.
 
 ### Current mismatches with design
-The current introductory rescue is illustrated text, not playable. Generic core count is not a typed inventory. Ordinary field victories grant generic cores; Fire awakens at mastery 1 and successful casts raise mastery directly. Healing is free/instant, blade upgrades cost only coins, herbs/twigs have no consuming recipes, no armour system or battle core healing. Rank display is placeholder F/E. Lab UI says "dormant Fire"; rewrite that when changing the research quest to reflect an empty core, not a latent innate power. There is one playable affinity and one boss. See [ROADMAP.md](ROADMAP.md). Do not claim these intended features already exist.
+The current introductory rescue is illustrated text, not playable. v0.3.0 implements typed inventory, matching Fire breakthrough costs, paid timed treatment, sword/armour recipes and limited combat recovery. Cinderback uses a recolored Thornback rig; Earth cores are reserved for a future affinity. No trading, full pact strain model or multi-boss campaigns yet. Rank display is placeholder F/E. Lab UI describes compatible Fire energy, but the research quest still needs the playable trial. There is one playable affinity and one boss. See [ROADMAP.md](ROADMAP.md). Do not claim these intended features already exist.
 
 ## Engineering contracts
 
 - Keep permanent IDs stable; human-facing labels can change. `ember` is the existing Fire save key; never silently change it to `fire`.
 - Model functions validate cost, target, progression, cap, fight state and inventory before changing state. Failed/duplicate/no-benefit actions should be non-destructive. UI reads the same validation/cost logic.
-- Typed cores and quest upgrades need a backward-compatible save migration (test v0.1/v0.2 data). Preserve old generic core counts and item/loot IDs with an explicit legacy/untyped policy; don't silently discard them or turn them into arbitrarily rare cores. Prevent old saves from restarting or re-awarding the prologue. Take extra care when writing between combat phases or recovery.
+- Typed cores use the v1→v2 migration; future quest upgrades need backward-compatible migration. Preserve old generic core counts and item/loot IDs with an explicit legacy/untyped policy; don't silently discard them or turn them into arbitrarily rare cores. Prevent old saves from restarting or re-awarding the prologue. Take extra care when writing between combat phases or recovery.
 - Give quest, item, enemy and affinity definitions stable keys and data-driven relationships. No hard limit of nine elements, brittle display-name keys for new content, or single-stage integer proliferation.
 - Add tests for gameplay invariants and negative cases, not just happy paths. Test real input paths and save/reload for persistence changes. Avoid test calls that alter existing player saves; use isolated models/test data.
 - New artwork/audio must be original or explicitly licensed for this project. Record provenance and license. No copyrighted series/game assets, no secrets in commits.
@@ -67,3 +69,43 @@ The current introductory rescue is illustrated text, not playable. Generic core 
 
 ### Suggested work split
 One programmer owns domain/economy or combat changes while another handles content/art/world layout on a separate branch. Coordinate any shared game.gd signals or data interface first. Avoid allocating a person or machine agent authority to rewrite the entire project in parallel. Jason reviews canon, balance and player feel; contributor roles remain up to the team.
+
+**Mobile naming:** the essential LineEdit, Confirm and Back controls occupy a top-anchored band above the keyboard. Its compact variant uses reported IME height and viewport bounds. Keyboard Done also submits. Simulation verifies insets and viewport resize; Android IME behavior still needs device confirmation.
+
+
+### Woodland render budget (v0.3.2)
+The compatibility renderer draws cached 640-world-unit chunks of textured quads from the existing terrain, shadow and prop atlases. `woodland_batches.gd` builds ArrayMesh surfaces once per World initialization, retaining all vertex-alpha blending; only mesh chunks whose AABB overlaps the visible viewport are submitted during exploration. Depth-sensitive actors and tall scenery remain drawn in sorted order, while shadows, terrain and low undergrowth are immutable batches. The v0.3.1 base material uses one world-space shader behind the world canvas (two blended atlas samples, animated river sampling only near water). The path overlay has 2,110 quads in 10 meshes (6 visible in the wide crossing test). The shader, bridge, river collision bounds and path mask use the existing world coordinates. Scenery uses two short, low-alpha batched masks beneath each actual sprite base (ellipses for natural props, rounded rectangles for foundations), generated once from a small procedural mask atlas. v0.3.2 removes the projected silhouette layer and narrows the actor canopy tint region; the hero/companion contact shadows are unchanged. All visible depth-sensitive entities, including both companions, are sorted together by feet position. This is a geometry submission count, not a mobile FPS benchmark. Keep input, collision and saved coordinate systems unchanged.
+Walking follows real movement distance with 12 pose changes/second at full speed, stable anatomical anchor and diagonal facing hysteresis; long frame deltas are substepped for collision safety. Mobile targets 60 FPS. FPS below the minimap is a Settings option (F3 on desktop). Verify the actual GPU rendering and frame pacing on the phone before extending the region.
+
+### Sprite rigs and presentation (v0.4.0)
+- `sprite_rig.gd` draws jointed (hero) and mesh-deformed (creatures, companions, cape) sprites. Poses are dictionaries built by pure functions such as `walk_pose()`; add a move by writing a new pose, not new art. Side-view feet are planted automatically from leg geometry.
+- `battle_art.gd` maps duel state to poses. It must stay read-only over the simulation (covered by the smoke test). `BattleArt.frame` carries the combat zoom and impact shake.
+- Hit stop pauses `duel.step()` and its input together for 30-90 ms on contact in `game.gd`; durations are in `BattleArt.hit_stop()`. It changes feel, not damage or timing windows measured in simulation time.
+- The exploration camera eases toward `view_focus` and leads movement. Use `camera_origin()`, not the hero position, for anything drawn in the world.
+- `woodland_flora.gd` draws undergrowth with GPU wind; trees sway by a per-tree shear in `world.gd`.
+- Script cost of `world.draw()` in the Wilds measured 0.55 ms before and about 0.8 ms after on the same desktop CPU. Phone frame rate has not been measured.
+
+### River, bridge and trees (v0.4.1)
+- The river is procedural pixel-art water in `woodland_ground.gdshader`; the terrain atlas water quadrant is no longer used. Boulder positions are duplicated in `world.gd` (`RIVER_ROCKS`) and checked by the smoke test.
+- The crossing was narrowed from 156 to 100 units so the railings match the walkable lane (`BRIDGE_FAR`/`BRIDGE_NEAR`). The near railing is a depth-sorted item, so characters pass behind it; `bridge_rise()` lifts sprites over the arch without moving them.
+- Trees bend through a six-row strip mesh. Minimum trunk spacing increased, which removes some trees and their colliders. No IDs or saved data depend on trees.
+
+### Touch controls (v0.5.0)
+- `touch_controls.gd` owns stick response, safe-area insets, thumb-arc geometry and button drawing. Change positions in `cluster()`/`stick_rest()`, not in draw code. Everything is relative to `safe`, the display area minus cutouts.
+- The stick forms under any touch in `stick_zone()` (left 44%, below the HUD) and trails a thumb that slides past its edge. Touches on the resting ring act on it directly.
+- `combat_press()` buffers a tap for 0.24 s when an action is not ready. The duel still validates every action, so buffering never bypasses stamina, cooldown or affinity rules.
+- Losing app focus calls `release_all()`, because Android can drop the release of an interrupted touch.
+
+### Settings, save safety and icons (v0.6.0)
+- `settings.gd` stores device preferences in their own file, separate from the campaign save. The settings screen draws the live controls as a preview.
+- Beginning a new journey asks first. The old save is copied to `pactborne_save_previous.json` when the new one is first written; `swap_previous()` exchanges the two. Only one backup is kept.
+- Save codes (`to_code()`/`from_code()`) are compressed snapshots passed through the same validation as a save file. They are not tamper-proof.
+- Core colours (`FIRE_DOT`, `EARTH_DOT`) are shared by the minimap, its key and the Field guide in the terminal. Add an entry to all three with each new affinity.
+- Android Back closes the current screen, and quits only from the title.
+- `tools/build_ui_icons.py` and `tools/build_app_icon.py` regenerate `assets/ui/`. See [RELEASE.md](RELEASE.md) for signing.
+
+### Sound (v0.7.0)
+- `tools/build_audio.py` synthesizes every effect, ambience and song into `assets/audio/`; no recordings are used. Songs share one D minor theme (`THEME`, `THEME_CHORDS`) and are rendered circularly so loops have no seam. Impacts are voiced in the mids because phone speakers drop the lows.
+- `sound.gd` owns playback: a 12-voice effects pool, cross-faded loops chosen by `SCENES`, and `listen(duel)`, which reads combat changes without altering them. Add a screen to `SCENES` or it defaults to the exploration song.
+- River volume follows the hero's distance to it. Footsteps use `world.surface()`.
+- Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.

@@ -1,7 +1,7 @@
 # Pactborne — Game Design Document
 
 **Project:** Pactborne (working subtitle: Ninefold Ascension)  
-**Status:** v0.2 playable prototype with v0.2.1 combat hotfix; evolving design  
+**Status:** v0.2.2 playable prototype with first combat animation pass; evolving design  
 **Audience:** contributors, designers, artists and coding agents  
 **Updated:** 2026-12-21
 
@@ -49,7 +49,7 @@ Established settlement of the Lantern Compact, a society where beast cores power
 | Training arena | Safe human/beast combat drills, evaluation and mastery exercises | Basic implementation |
 | Mentor / sensei | Teaches techniques, timing, combos, counters; practical lessons | Basic implementation |
 | Research lab | Analyze cores, discover affinity requirements, unlock recipes | Basic Fire research |
-| Infirmary | Treat injuries and recover health using coins and optionally herbs | Basic free heal; economy planned |
+| Infirmary | Treat injuries and recover health using coins and optionally herbs | Paid treatment and herb acceleration implemented |
 | Personal terminal / phone | Quest journal, new reports, notifications, inventory, bestiary; fast updates on the move | Basic terminal; phone/investigation planned |
 | Forge / workshop | Sword and armour crafting/upgrade, dismantle/sell materials | Planned |
 | Home / sanctuary | Rest, companion bonding, storage, long-term research | Planned |
@@ -69,7 +69,7 @@ Established settlement of the Lantern Compact, a society where beast cores power
 
 **Affinity:** a natural elemental alignment. Ordinary serpents tend toward Earth and other species have their own affinity. Normal beasts are limited by incompatible cores. Nox begins with **Null Affinity**, genuinely empty: no trained element, no active attack, no secret max-level skill. Its rare adaptability comes from the circumstances of its egg's incubation. See story bible.
 
-**Ranks:** F through SSS (F, E, D, C, B, A, S, SS, SSS as the working ladder). Rank measures demonstrated current ability, not future potential. A separate potential assessment can be unknown. Nox begins F, and future rank promotion should require achievements and evaluation, not just a number of cores consumed.
+**Ranks:** F through SSS (F, E, D, C, B, A, S, SS, SSS as the working ladder). Rank measures demonstrated current ability, not future potential. A separate potential assessment can be unknown. The player names both their character and their companion; Nox is the working reference name only. The companion begins F, and future rank promotion should require achievements and evaluation, not just a number of cores consumed.
 
 **Growth tracks:** human equipment and skills; companion affinity mastery; bond resonance; companion evolution and rank. Keep tracks distinct. Form changes should result from sufficient trained power and trial milestones. A many-headed or other evolved form may be an eventual reward, not a guaranteed form at hatch. Exact evolution stages, names, rank thresholds and visual design remain proposals.
 
@@ -89,7 +89,7 @@ Initiate an encounter in the overworld → enter a dedicated side-view arena →
 ### Progression and difficulty
 Fire mastery starts low: short-range ember attack, modest damage, cost and cooldown. Each skill needs a use case. Practice successful casts to learn timing; spend matching cores for permanent mastery upgrades/breakthroughs; unlock additional techniques through mentors or trials. The exact division between practice XP and mastery tiers is **open**. It must not be possible to bypass a required core upgrade by repeatedly casting at training dummies, nor bypass all training by buying cores.
 
-Prototype Fire gate is 2 generic cores + bond ≥10 + study + a field progression requirement; mastery 10 gates the boss. These are v0.2 implementation values, **not approved final balance**.
+Prototype v0.3.0 Fire gate is 2 Fire cores + bond ≥10 + non-consuming Fire-core study + a field victory; mastery 10 gates the boss. Practice raises mastery up to current cap, beginning at 20. Breakthroughs cost 1/2/3/4 Fire cores to raise the cap by 20, up to 100. Boss completion remains independent of mastery. No further affinities are playable. These values are **provisional playtest balance**, not approved final balance.
 
 ## 6. Affinity system (extensible)
 
@@ -148,7 +148,7 @@ A quest records durable ID, prerequisites, steps, objectives, rewards and comple
 
 Keep HUD readable: vital health/stamina, available commands, contextual interaction, minimap and terse active objective. Inventory shows type, quantity, effect and uses. Show unavailable abilities with useful reasons, not fake functional buttons. The personal terminal helps when lost without interrupting exploration constantly.
 
-Touch joystick supports diagonals and independent multi-touch buttons; PC movement WASD/arrows, interaction E, combat J/K/L/Space, F11 fullscreen. Maintain safe control margins and adapt to display aspect ratio rather than stretching fixed graphics. Current procedural art is temporary. Future direction (proposed): original stylized 2D fantasy sprites, legible animation silhouettes, darker woodland/magitech atmosphere and more expressive story illustrations. Final sprite style, character design and cinematic production pipeline are not locked.
+Touch joystick supports diagonals and independent multi-touch buttons; PC movement WASD/arrows, interaction E, combat J/K/L/Space, F11 fullscreen. Maintain safe control margins and adapt to display aspect ratio rather than stretching fixed graphics. Non-woodland procedural art remains temporary. v0.2.2 adds original articulated procedural side-view poses, sword trails, impact feedback, smooth evade presentation, enemy attack tells and a short battle-ending animation while preserving combat timing. Approved regional art direction: original richly textured, pixel-inspired dark fantasy woodland, mossy stone and timber architecture, warm lanterns against cool forest shadows, and readable character silhouettes. v0.2.4 implements the first atlas-based world and arena background; final combat sprite animation, UI and story illustrations still need iterative playtesting.
 
 ## 9. Release criteria
 
