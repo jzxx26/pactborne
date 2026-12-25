@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.4.0`, version code 12 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.4.1`, version code 13 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -84,3 +84,8 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - The exploration camera eases toward `view_focus` and leads movement. Use `camera_origin()`, not the hero position, for anything drawn in the world.
 - `woodland_flora.gd` draws undergrowth with GPU wind; trees sway by a per-tree shear in `world.gd`.
 - Script cost of `world.draw()` in the Wilds measured 0.55 ms before and about 0.8 ms after on the same desktop CPU. Phone frame rate has not been measured.
+
+### River, bridge and trees (v0.4.1)
+- The river is procedural pixel-art water in `woodland_ground.gdshader`; the terrain atlas water quadrant is no longer used. Boulder positions are duplicated in `world.gd` (`RIVER_ROCKS`) and checked by the smoke test.
+- The crossing was narrowed from 156 to 100 units so the railings match the walkable lane (`BRIDGE_FAR`/`BRIDGE_NEAR`). The near railing is a depth-sorted item, so characters pass behind it; `bridge_rise()` lifts sprites over the arch without moving them.
+- Trees bend through a six-row strip mesh. Minimum trunk spacing increased, which removes some trees and their colliders. No IDs or saved data depend on trees.

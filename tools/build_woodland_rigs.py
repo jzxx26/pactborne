@@ -59,12 +59,29 @@ def repair_props():
             # that the old white key punched out by mistake.
             if (x, y) not in OPENINGS:
                 mask[lab == k] = True
+    low = rgb.min(2).astype(int)
+    spread = rgb.max(2).astype(int) - low
+    # Backdrop left behind sign and stall openings.
+    for x0, y0, x1, y1 in ((295, 526, 314, 576), (320, 528, 334, 548), (418, 568, 460, 606)):
+        box = np.zeros_like(mask)
+        box[y0:y1, x0:x1] = True
+        mask[box & (low > 165) & (spread < 26)] = False
+    # Tree cells: pale specks between leaves are backdrop, never foliage. Give
+    # them the colour of the nearest leaf (the root stone, lower down, is real).
+    leaves = np.zeros_like(mask)
+    leaves[:300, :3 * CELL] = True
+    pale = leaves & mask & (low > 105) & (spread < 48)
+    pale = cv2.dilate(pale.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & leaves
+    rgb = np.where(pale[..., None], nearest_fill(rgb, mask & ~pale), rgb).astype(np.uint8)
+    smooth = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
+    mask = np.where(leaves, smooth, mask)
     out = np.zeros_like(src)
     for i in range(12):  # per cell: colour must never bleed between sprites
         x, y = i % 4 * CELL, i // 4 * CELL
         s = np.s_[y:y + CELL, x:x + CELL]
         out[s] = soft_matte(rgb[s], mask[s])
     save(out, "props.webp")
+    return out
 
 
 actors = load(actors_path)
@@ -271,61 +288,181 @@ def bbox(img):
     return max(0, xs.min() - 2), max(0, ys.min() - 2), min(CELL, xs.max() + 3), min(CELL, ys.max() + 3)
 
 
+A = 1.25  # world units per art pixel for the generated river props
+BRIDGE_AT = (1228, 748)  # world position of the bridge image's top-left
+
+
 def bridge():
-    """Weathered plank deck, drawn at 2x, generated procedurally."""
-    rng = np.random.default_rng(7)
-    W, H, P = 230, 196, 2  # P: one art pixel = two world-texture pixels
-    img = np.zeros((H, W, 4), np.uint8)
-    base = np.array([112, 84, 56])
-    x = 6
-    while x < W - 6:
-        w = int(rng.integers(11, 16))
-        w = min(w, W - 6 - x)
-        top, bot = 14 + int(rng.integers(0, 3)), H - 20 - int(rng.integers(0, 3))
-        tone = base * rng.uniform(.80, 1.12) + rng.normal(0, 3, 3)
-        grain = np.repeat(rng.normal(0, 7, (1, w)), bot - top, 0) + rng.normal(0, 3, (bot - top, w))
-        plank = tone[None, None] + grain[..., None]
-        plank[:, 0] *= 1.22
-        plank[:, -1] *= .42
-        plank[-3:] *= .6
-        for _ in range(int(rng.integers(0, 3))):
-            ky, kx = int(rng.integers(8, bot - top - 8)), int(rng.integers(2, max(3, w - 4)))
-            plank[ky:ky + 3, kx:kx + 2] *= .55
-        for ny in (10, bot - top - 12):
-            plank[ny:ny + 2, w // 2 - 1:w // 2 + 1] = (52, 46, 42)
-        img[top:bot, x:x + w, :3] = np.clip(plank, 0, 255)
-        img[top:bot, x:x + w, 3] = 255
+    """Arched timber footbridge, split into a deck and a near railing so the
+    hero can walk between them. Procedural; matches scripts/world.gd BRIDGE_*."""
+    rng = np.random.default_rng(11)
+    W, H = 168, 156
+    INK = np.array([24, 18, 14])
+    back = np.zeros((H, W, 4), np.uint8)
+    front = np.zeros((H, W, 4), np.uint8)
+    x0, x1 = 4, W - 4
+    far, near = round((796 - BRIDGE_AT[1]) / A), round((908 - BRIDGE_AT[1]) / A)
+
+    def lift(x):
+        return int(round(8 * np.sin(np.pi * np.clip((x - x0) / (x1 - x0), 0, 1))))
+
+    def put(img, x, y, col):
+        if 0 <= x < W and 0 <= y < H:
+            img[y, x] = (*np.clip(col, 0, 255).astype(int), 255)
+
+    def stone(img, x, y, w, h):
+        tone = np.array([104, 98, 92]) * rng.uniform(.82, 1.1)
+        for yy in range(h):
+            for xx in range(w):
+                if (xx in (0, w - 1)) and (yy in (0, h - 1)):
+                    continue
+                c = tone * (1.25 if yy == 1 else .62 if yy >= h - 2 else 1) + rng.normal(0, 4)
+                if xx in (0, w - 1) or yy in (0, h - 1):
+                    c = INK
+                elif yy < 3 and rng.random() < .3:
+                    c = np.array([96, 108, 52])
+                put(img, x + xx, y + yy, c)
+
+    def post(img, x, base, h, w=6):
+        for yy in range(h + 1):
+            for xx in range(-1, w + 1):
+                shade = [.75, 1.22, 1.1, .95, .8, .62][min(5, max(0, xx) * 6 // w)]
+                c = np.array([122, 88, 56]) * shade + rng.normal(0, 4)
+                if xx in (-1, w):
+                    c = INK
+                put(img, x + xx, base - h + yy, c)
+        for xx in range(-2, w + 2):  # chamfered cap
+            put(img, x + xx, base - h - 1, INK if xx in (-2, w + 1) else np.array([176, 134, 88]))
+            put(img, x + xx, base - h, INK if xx in (-2, w + 1) else np.array([142, 104, 66]))
+            if -2 < xx < w + 1:
+                put(img, x + xx, base - h - 2, INK)
+
+    def rail(img, base, up, thick):
+        for x in range(x0, x1):
+            y = base - lift(x) - up
+            grain = rng.normal(0, 3)
+            put(img, x, y - 1, INK)
+            for t in range(thick):
+                put(img, x, y + t, np.array([134, 98, 62]) * [1.28, 1.0, .74, .6][min(3, t * 4 // thick)] + grain)
+            put(img, x, y + thick, INK)
+
+    # Piles and curved braces standing in the water below the near edge.
+    for px in (38, 80, 122):
+        post(back, px, near + 21 - lift(px) // 2, 18, 7)
+    # Deck planks run across the direction of travel.
+    x = x0
+    while x < x1:
+        w = min(int(rng.integers(6, 9)), x1 - x)
+        tone = np.array([124, 95, 66]) * rng.uniform(.84, 1.10) + rng.normal(0, 4, 3)
+        t0, t1 = far - int(rng.integers(0, 2)), near + int(rng.integers(-1, 1))
+        streak = rng.normal(0, 5, w)
+        for xx in range(w):
+            l = lift(x + xx)
+            slope = 1 + .10 * np.cos(np.pi * (x + xx - x0) / (x1 - x0))
+            run = 0.0
+            for y in range(t0, t1):
+                if rng.random() < .10:
+                    run = rng.normal(0, 7)
+                v = (y - far) / (near - far)
+                wear = 1 + .16 * np.exp(-((v - .5) / .22) ** 2)  # foot traffic
+                edge = .74 if v < .07 else .88 if v > .95 else 1  # rail shadow
+                c = tone * slope * wear * edge + streak[xx] + run
+                if xx == w - 1:
+                    c = tone * .36
+                elif xx == 0:
+                    c = c * 1.14
+                put(back, x + xx, y - l, c)
+        for ny in (t0 + 4, t1 - 5):
+            put(back, x + w // 2 - 1, ny - lift(x + w // 2), np.array([46, 40, 38]))
+        if rng.random() < .28:  # chipped plank end
+            for k in range(int(rng.integers(1, 3))):
+                put(back, x + int(rng.integers(1, w)), t1 - 1 - k - lift(x), INK)
         x += w
-    mossy = cv2.GaussianBlur(rng.random((H, W)).astype(np.float32), (0, 0), 4)
-    edge = np.minimum(np.abs(np.arange(H) - 14), np.abs(np.arange(H) - (H - 22)))[:, None]
-    moss = (mossy > .515 + edge * .0022) & (img[..., 3] > 0) & (rng.random((H, W)) > .25)
-    img[moss, :3] = (img[moss, :3] * .35 + np.array([92, 104, 48]) * .65 * rng.uniform(.8, 1.15, (moss.sum(), 1))).astype(np.uint8)
+    # Moss creeps in from the shaded sides.
+    m = cv2.GaussianBlur(rng.random((H, W)).astype(np.float32), (0, 0), 2.4)
+    for x in range(x0, x1):
+        for y in range(far, near):
+            d = min(y - far, near - y, (x - x0) * 1.5, (x1 - x) * 1.5)
+            if m[y, x] > .52 + d * .006 and rng.random() < .7:
+                put(back, x, y - lift(x), np.array([84, 98, 48]) * rng.uniform(.75, 1.2))
+    # Side beam: the visible thickness that lifts the deck off the water.
+    for x in range(x0, x1):
+        y = near - lift(x)
+        sag = int(round(5 * abs(2 * (x - x0) / (x1 - x0) - 1) ** 2))
+        g = rng.normal(0, 3)
+        put(back, x, y, INK)
+        for t in range(1, 8 + sag):
+            put(back, x, y + t, np.array([98, 70, 46]) * (1.25 if t == 1 else .9 if t < 5 else .6) + g)
+        put(back, x, y + 8 + sag, INK)
+    for px in range(12, W - 8, 24):  # beam ends
+        for yy in range(5):
+            for xx in range(5):
+                rim = xx in (0, 4) or yy in (0, 4)
+                put(back, px + xx, near + 2 + yy - lift(px), INK if rim else np.array([150, 114, 74]) * rng.uniform(.8, 1.1))
+    # Stone abutments anchor both ends to the banks.
+    for side in (0, 1):
+        for row in range(3):
+            for k in range(2):
+                bx = 1 + k * 9 + (row % 2) * 3 if side == 0 else W - 22 + k * 9 + (row % 2) * 3
+                stone(back, bx, near + 1 + row * 6, 10, 7)
+        for k in range(2):
+            stone(back, 1 + k * 9 if side == 0 else W - 20 + k * 9, far - 7, 10, 8)
+    posts = (5, 42, 81, 120, W - 11)
+    for px in posts:
+        post(back, px, far + 2 - lift(px), 21)
+    rail(back, far, 17, 4)
+    rail(back, far, 8, 3)
+    for px in posts:
+        post(front, px, near + 5 - lift(px), 25)
+    rail(front, near, 18, 4)
+    rail(front, near, 8, 3)
+    for px in posts:  # posts sit in front of the near rail
+        post(front, px, near + 5 - lift(px), 25)
+    for img, px, base in ((front, posts[0], near + 5), (front, posts[-1], near + 5)):
+        for yy in range(9):  # lanterns on the near gateposts
+            for xx in range(8):
+                rim = xx in (0, 7) or yy in (0, 8)
+                put(img, px - 1 + xx, base - 36 + yy, np.array([58, 44, 34]) if rim else np.array([255, 206, 112]) - abs(xx - 3.5) * 16)
+        for xx in range(4):
+            put(img, px + 1 + xx, base - 37, INK)
+    return [cv2.resize(i, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST) for i in (back, front)]
 
-    def rail(y, h):
-        for r in range(h):
-            shade = [1.35, 1.15, 1.0, .85, .55][min(4, r * 5 // h)]
-            img[y + r, 2:W - 2, :3] = np.clip(np.array([104, 76, 50]) * shade + rng.normal(0, 4, (W - 4, 1)), 0, 255)
-            img[y + r, 2:W - 2, 3] = 255
-        img[y + h, 2:W - 2] = (18, 16, 14, 255)
-        img[y - 1, 2:W - 2] = (24, 20, 16, 255)
 
-    def post(px, y, h):
-        img[y - 1:y + h + 1, px - 1:px + 11] = (18, 16, 14, 255)
-        for c in range(10):
-            shade = [.8, 1.25, 1.35, 1.2, 1.05, .95, .85, .75, .6, .5][c]
-            img[y:y + h, px + c, :3] = np.clip(np.array([112, 82, 54]) * shade + rng.normal(0, 4, (h, 1)), 0, 255)
-        img[y:y + 3, px:px + 10, :3] = (156, 122, 82)
-
-    rail(9, 6)
-    rail(H - 26, 7)
-    for px in (3, 58, 112, 166, W - 14):
-        post(px, 1, 20)
-        post(px, H - 36, 32)
-    small = img[::P, ::P]
-    return cv2.resize(small, None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
+def reeds():
+    rng = np.random.default_rng(5)
+    img = np.zeros((44, 34, 4), np.uint8)
+    for k in range(15):
+        x, h = rng.uniform(9, 25), int(rng.integers(16, 40))
+        bend = (x - 17) * .5 + rng.normal(0, 2.5)
+        tone = np.array([104, 122, 58]) * rng.uniform(.55, 1.15)
+        for i in range(h):
+            u = i / h
+            xx, yy = int(round(x + bend * u * u)), 42 - i
+            if 0 <= xx < 33:
+                img[yy, xx] = (*np.clip(tone * (.6 + .6 * u), 0, 255).astype(int), 255)
+                if u < .55:
+                    img[yy, xx + 1] = (*np.clip(tone * .5, 0, 255).astype(int), 255)
+        if k % 4 == 0 and h > 24:
+            for i in range(7):
+                img[42 - h - 1 + i, min(32, max(1, xx)):min(32, max(1, xx)) + 2] = (112 - i * 5, 70 - i * 3, 40, 255)
+    return cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST)
 
 
-repair_props()
+def russet(props):
+    """Autumn copy of the broadleaf, echoing the arena painting's red maples."""
+    img = props[17:353, 2 * CELL + 24:2 * CELL + 336].copy()
+    hsv = cv2.cvtColor(img[..., :3], cv2.COLOR_RGB2HSV).astype(np.float32)
+    h, sat, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    leaf = np.clip((h - 21) / 5, 0, 1) * np.clip((110 - h) / 12, 0, 1)
+    leaf[250:] = 0  # keep mossy roots green
+    hsv[..., 0] = h + leaf * (np.clip(3 + (v - 60) * .055, 2, 13) - h)
+    hsv[..., 1] = sat + leaf * (np.clip(sat * 1.05 + 25, 0, 205) - sat)
+    hsv[..., 2] = v * (1 - .06 * leaf)
+    img[..., :3] = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2RGB)
+    return img
+
+
+fixed = repair_props()
 parts = hero_parts()
 entries = [(k, v, bbox(v)) for k, v in parts.items()]
 steps = step_frames()
@@ -335,8 +472,9 @@ for name, img in zip(("thornback", "cinderback", "sentinel", "construct"), beast
     entries.append((name, img, (0, 0, img.shape[1], img.shape[0])))
 entries.append(("snake", clean(cell(9)), bbox(clean(cell(9)))))
 entries.append(("hydra", clean(cell(10)), bbox(clean(cell(10)))))
-b = bridge()
-entries.append(("bridge", b, (0, 0, b.shape[1], b.shape[0])))
+deck, railing = bridge()
+for name, img in (("bridge", deck), ("bridge_front", railing), ("reeds", reeds()), ("russet", russet(fixed))):
+    entries.append((name, img, (0, 0, img.shape[1], img.shape[0])))
 rects = pack(entries, 1280, "rigs.webp")
 with open("scripts/rig_atlas.gd", "w") as fh:
     fh.write("extends RefCounted\n## Generated by tools/build_woodland_rigs.py. Do not edit by hand.\n")

@@ -70,7 +70,17 @@ const HOUSE_LIGHTS = {
 }
 const CHIMNEYS = {"arena":Vector2(132,42),"lab":Vector2(260,42),"mentor":Vector2(111,46),"heal":Vector2(103,52)}
 const HOUSE_INDEX = {"arena":4,"lab":5,"mentor":6,"heal":7}
+# Walkable crossing (feet positions), and the art generated around it by
+# tools/build_woodland_rigs.py: 168x156 art pixels of 1.25 world units.
+const BRIDGE_FAR = 800.0
+const BRIDGE_NEAR = 900.0
+const BRIDGE_RECT = Rect2(1228,748,210,195)
+const BRIDGE_RISE = 10.0
+# Boulders in the stream; foam around them is in woodland_ground.gdshader.
+const RIVER_ROCKS = [Vector3(1306,214,15),Vector3(1362,468,18),Vector3(1300,640,13),Vector3(1352,1120,17),Vector3(1303,1408,15),Vector3(1366,1716,16)]
 const HERO_SCALE = .36
+const TREE_ROWS = 6
+static var TREE_INDICES: PackedInt32Array = PackedInt32Array([0,1,3,0,3,2,2,3,5,2,5,4,4,5,7,4,7,6,6,7,9,6,9,8,8,9,11,8,11,10])
 const HOUSE_HEIGHT = 185.0
 const PATH_WIDTHS = [68.0,48.0,48.0,45.0,40.0]
 
@@ -90,8 +100,8 @@ func _path_alpha(p: Vector2) -> float:
 
 func _river_alpha(p:Vector2) -> Vector2:
 	# Wavy visual shoreline, staying within a few units of the real collision.
-	var left=1260.0+sin(p.y*.009)*9.0+sin(p.y*.045)*3.0
-	var right=1405.0+sin(p.y*.008+.7)*9.0+sin(p.y*.039)*3.0
+	var left=1260.0+sin(p.y*.009)*9.0+sin(p.y*.045)*3.0+sin(p.y*.13)*2.5
+	var right=1405.0+sin(p.y*.008+.7)*9.0+sin(p.y*.039)*3.0+sin(p.y*.117+2.0)*2.5
 	var signed_depth=minf(p.x-left,right-p.x)
 	var water=smoothstep(-4.0,5.0,signed_depth)
 	var shore=1.0-smoothstep(0.0,34.0,absf(signed_depth))
@@ -118,8 +128,8 @@ func _init() -> void:
 	for site in SITES:
 		blockers.append(Rect2(site.house + Vector2(5,10),Vector2(176,112)))
 	# Two river bank segments; the bridge is a real, passable gap.
-	blockers.append(Rect2(1260,0,145,760))
-	blockers.append(Rect2(1260,940,145,1060))
+	blockers.append(Rect2(1260,0,145,BRIDGE_FAR-12))
+	blockers.append(Rect2(1260,BRIDGE_NEAR+12,145,SIZE.y-BRIDGE_NEAR-12))
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 81399
 	for i in range(190):
@@ -130,13 +140,18 @@ func _init() -> void:
 		for obj in PICKUPS+ENCOUNTERS:
 			if p.distance_to(obj.at)<105: good = false
 		for t in trees:
-			if p.distance_to(t)<58: good = false
+			# Crowns need room: closer trunks merged into one unreadable mass.
+			if ((p-t)*Vector2(1.0,1.3)).length()<92: good = false
 		if good:
 			trees.append(p)
 			blockers.append(Rect2(p-Vector2(15,18),Vector2(30,36)))
 	for i in range(42):
 		var p = Vector2(rng.randf_range(130,1170),rng.randf_range(100,1900))
 		if absf(p.x-655)<155 or absf(p.y-780)<165 or absf(p.x-400)<105 or absf(p.x-970)<105: continue
+		var crowded=false
+		for t in trees:
+			if p.distance_to(t)<96: crowded=true
+		if crowded: continue
 		trees.append(p)
 		blockers.append(Rect2(p-Vector2(12,14),Vector2(24,28)))
 	for i in range(30):
@@ -157,13 +172,23 @@ func _init() -> void:
 	for site in SITES:
 		furnishings.append({"kind":"house","at":site.house+Vector2(93,125),"site":site})
 	furnishings.append({"kind":"fountain","at":Vector2(655,685)})
+	furnishings.append({"kind":"bridge_front","at":Vector2(1333,908)})
+	for rock in RIVER_ROCKS: furnishings.append({"kind":"river_rock","at":Vector2(rock.x,rock.y+rock.z*.45),"size":rock.z})
+	var reed_rng=RandomNumberGenerator.new()
+	reed_rng.seed=6021
+	for i in range(46):
+		var y=reed_rng.randf_range(50,1950)
+		if y>730 and y<985: continue
+		var side=-1.0 if i%2 else 1.0
+		var edge=1260.0+sin(y*.009)*9.0 if side<0 else 1405.0+sin(y*.008+.7)*9.0
+		furnishings.append({"kind":"reeds","at":Vector2(edge-side*reed_rng.randf_range(-7,6),y),"size":reed_rng.randf_range(28,46),"flip":i%3==0})
 	furnishings.append({"kind":"ruins","at":Vector2(2740,244)})
 	furnishings.sort_custom(func(a,b): return a.at.y<b.at.y)
 	# Low nonblocking vegetation fills empty grass without modifying the
 	# deterministic gameplay terrain, encounters or any saved coordinates.
 	var decoration_rng=RandomNumberGenerator.new()
 	decoration_rng.seed=48371
-	for i in range(180):
+	for i in range(270):
 		var p=Vector2(decoration_rng.randf_range(70,3130),decoration_rng.randf_range(55,1940))
 		if p.x>1216 and p.x<1450: continue
 		if _path_alpha(p)>.04: continue
@@ -371,19 +396,61 @@ func actor_tint(p:Vector2) -> Color:
 	# Same actor palette, but match the new soft, close-to-root shadow.
 	return ambient_tint(p).lerp(Color(.74,.83,.80),shade*.25)
 
-func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
+# Everything about a tree except its sway is fixed by its position, so the
+# texture choice, UVs and shading are worked out once.
+var _tree_skins: Dictionary = {}
+
+func _tree_skin(p:Vector2,variant:int) -> Dictionary:
+	if _tree_skins.has(p): return _tree_skins[p]
 	var h=_tree_height(variant)
 	var index=[0,1,2,0,1,2,0][variant]
-	var faded=hero.y<p.y and hero.y>p.y-h and absf(hero.x-p.x)<h*.33
+	var broad:bool=index==2
+	var src:Rect2=Woodland.region(index,Woodland.PROP_BOUNDS)
+	var texture:Texture2D=Woodland.PROPS
 	var tint=ambient_tint(p)
-	tint.a=.60 if faded else 1.0
-	# Shear about the roots: crowns lean with slow gusts, trunks stay planted.
-	var gust=.6+.4*sin(clock*.5+p.x*.0021)
-	var sway=gust*(.017*sin(clock*1.25+p.x*.013+p.y*.007)+.006*sin(clock*3.1+p.x*.05))
-	if index!=2: sway*=.72
-	c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(sway,1),origin-Vector2(sway*p.y,0)))
-	Woodland.prop(c,index,p,h,tint)
-	c.draw_set_transform(origin)
+	# Per-tree character: mirrored, cooler or warmer, and an occasional russet
+	# crown to break up the greens.
+	var seed_value=posmod(int(p.x)*7+int(p.y)*13,17)
+	if broad and seed_value%3==0:
+		texture=Rig.TEX
+		src=Rig.PARTS.russet[0]
+	elif not broad: tint=tint*[Color(1,1,1),Color(.88,1.0,1.10),Color(1.12,1.06,.86)][seed_value%3]
+	var half=src.size.x*h/src.size.y*.5
+	if seed_value%2==0: half=-half
+	var sheet=texture.get_size()
+	var skin={"texture":texture,"half":half,"height":h,"reach":6.0 if broad else 4.5,"give":PackedFloat32Array(),"uvs":PackedVector2Array(),"solid":PackedColorArray(),"faded":PackedColorArray()}
+	for i in range(TREE_ROWS):
+		var u=1.0-i/float(TREE_ROWS-1)
+		skin.give.append(u*u*(1.6-.6*u))
+		var v=src.position.y+src.size.y*(1.0-u)
+		skin.uvs.append(Vector2(src.position.x,v)/sheet)
+		skin.uvs.append(Vector2(src.end.x,v)/sheet)
+		# Sky light from above, forest shade gathering below the crown.
+		var light=lerpf(.80,1.15,smoothstep(.05,.95,u))
+		var col=Color(tint.r*light*lerpf(.95,1.03,u),tint.g*light,tint.b*light*lerpf(1.06,.96,u))
+		for side in range(2):
+			skin.solid.append(col)
+			skin.faded.append(Color(col,.60))
+	_tree_skins[p]=skin
+	return skin
+
+func _tree(c: CanvasItem,p:Vector2,variant:int,hero:Vector2) -> void:
+	var skin=_tree_skin(p,variant)
+	var h:float=skin.height
+	var half:float=skin.half
+	var faded=hero.y<p.y and hero.y>p.y-h and absf(hero.x-p.x)<h*.33
+	var gust=.55+.45*sin(clock*.5+p.x*.0021)
+	var lean:float=gust*(sin(clock*1.25+p.x*.013+p.y*.007)*skin.reach+1.5)
+	var give:PackedFloat32Array=skin.give
+	var points=PackedVector2Array()
+	# Bend a ladder of rows: the trunk stays rigid and the crown trails it.
+	for i in range(TREE_ROWS):
+		var u=1.0-i/float(TREE_ROWS-1)
+		var x=p.x+give[i]*(lean+1.5*gust*sin(clock*2.6+p.x*.05-u*4.0))
+		var y=p.y-h*u
+		points.append(Vector2(x-half,y))
+		points.append(Vector2(x+half,y))
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),TREE_INDICES,points,skin.faded if faded else skin.solid,skin.uvs,PackedInt32Array(),PackedFloat32Array(),skin.texture.get_rid())
 
 func _house(c:CanvasItem,site:Dictionary,hero:Vector2) -> void:
 	var index:int=HOUSE_INDEX[site.id]
@@ -434,6 +501,9 @@ func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 		"house": _house(c,item.site,hero)
 		"stone": Woodland.prop(c,3,p,34.0,ambient_tint(p))
 		"fountain": _fountain(c,p)
+		"bridge_front": _bridge_front(c)
+		"river_rock": _river_rock(c,p,item.size)
+		"reeds": _reeds(c,item)
 		"ruins": Woodland.prop(c,8,p,176,ambient_tint(p))
 
 func _house_marker(c: CanvasItem,site: Dictionary,hero:Vector2) -> void:
@@ -521,12 +591,41 @@ func _dust(c:CanvasItem,puffs:Array) -> void:
 		var u:float=puff.age/.5
 		Woodland.glow(c,glow,puff.at+Vector2(0,-7.0*u),Vector2(16,10)*(1.0+1.3*u),Color(.80,.74,.58,.42*(1.0-u)))
 
+## The follower has no collision; keep its picture between the railings.
+func on_bridge(p:Vector2) -> Vector2:
+	if p.x>1240 and p.x<1426 and p.y>BRIDGE_FAR-60 and p.y<BRIDGE_NEAR+60: p.y=clampf(p.y,BRIDGE_FAR+2,BRIDGE_NEAR-2)
+	return p
+
+## Height of the arched deck under a pair of feet; purely visual.
+func bridge_rise(p:Vector2) -> float:
+	if p.y<BRIDGE_FAR-8 or p.y>BRIDGE_NEAR+8: return 0.0
+	return BRIDGE_RISE*sin(PI*clampf((p.x-1233.0)/200.0,0.0,1.0))
+
 func _bridge(c:CanvasItem) -> void:
-	# Soft water shadow, then the plank deck over the unchanged crossing.
-	Woodland.shadow(c,ground_shadow,Vector2(1333,944),Vector2(250,64),.9)
-	c.draw_rect(Rect2(1262,906,142,24),Color(.02,.05,.06,.55))
-	var src:Rect2=Rig.PARTS.bridge[0]
-	c.draw_texture_rect_region(Rig.TEX,Rect2(1214,752,238,192),src,Color(.74,.74,.68))
+	# The deck darkens the water beneath and just downstream of it.
+	for i in range(6): c.draw_rect(Rect2(1266,790,134,112+i*6),Color(.02,.05,.07,.20))
+	Woodland.shadow(c,ground_shadow,Vector2(1333,930),Vector2(240,46),1.0)
+	c.draw_texture_rect_region(Rig.TEX,BRIDGE_RECT,Rig.PARTS.bridge[0],Color(.94,.95,.92))
+
+func _bridge_front(c:CanvasItem) -> void:
+	c.draw_texture_rect_region(Rig.TEX,BRIDGE_RECT,Rig.PARTS.bridge_front[0],Color(.94,.95,.92))
+	for i in range(2):
+		var at=Vector2([1238.0,1428.0][i],876.0)
+		var flicker=.84+.10*sin(clock*7.1+i*3.0)+.06*sin(clock*12.3+i)
+		Woodland.glow(c,glow,at,Vector2(76,76),Color(1.0,.72,.32,.46*flicker))
+		Woodland.glow(c,glow,at+Vector2(0,38),Vector2(120,54),Color(1.0,.68,.32,.17*flicker))
+
+func _river_rock(c:CanvasItem,p:Vector2,size:float) -> void:
+	Woodland.prop(c,3,p,size*2.1,ambient_tint(p)*Color(.80,.88,.94))
+
+func _reeds(c:CanvasItem,item:Dictionary) -> void:
+	var p:Vector2=item.at
+	var src:Rect2=Rig.PARTS.reeds[0]
+	var size=src.size*(item.size/src.size.y)
+	var sway=.10*sin(clock*1.7+p.y*.03)+.04*sin(clock*3.9+p.y)
+	c.draw_set_transform_matrix(Transform2D(Vector2(-1 if item.flip else 1,0),Vector2(sway,1),origin+p))
+	c.draw_texture_rect_region(Rig.TEX,Rect2(-size.x*.5,-size.y,size.x,size.y),src,ambient_tint(p)*Color(1.28,1.24,1.1))
+	c.draw_set_transform(origin)
 
 func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:int,bounds:Rect2,actors:Dictionary) -> void:
 	var visible=Rect2(cam-Vector2(220,260),bounds.size+Vector2(440,520))
@@ -534,7 +633,7 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 	c.draw_set_transform(origin)
 	var view=Rect2(cam,bounds.size)
 	ground_batches.draw(c,view)
-	if visible.intersects(Rect2(1190,750,285,220)):
+	if visible.intersects(BRIDGE_RECT):
 		_bridge(c)
 
 	shadow_batches.draw(c,view)
@@ -550,10 +649,11 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 	for item in depth_layers:
 		match item.kind:
 			"hero":
-				Woodland.shadow(c,ground_shadow,item.at+Vector2(9,3),Vector2(55,29),.94)
-				Woodland.shadow(c,ground_shadow,item.at,Vector2(32,15),1.0)
+				var foot:Vector2=item.at-Vector2(0,bridge_rise(item.at))
+				Woodland.shadow(c,ground_shadow,foot+Vector2(9,3),Vector2(55,29),.94)
+				Woodland.shadow(c,ground_shadow,foot,Vector2(32,15),1.0)
 			"companion":
-				Woodland.shadow(c,ground_shadow,item.at+Vector2(3,0),Vector2(31,16),.88)
+				Woodland.shadow(c,ground_shadow,item.at+Vector2(3,-bridge_rise(item.at)),Vector2(31,16),.88)
 			"beast":
 				var boss=item.obj.kind=="Ember Sentinel"
 				Woodland.shadow(c,ground_shadow,item.at+Vector2(4,-2),Vector2(108,29) if boss else Vector2(60,21),.65)
@@ -561,8 +661,8 @@ func draw(c:CanvasItem,cam:Vector2,hero:Vector2,t:float,looted:Dictionary,stage:
 	# One Y-sorted stream, including player, companion, creatures and props.
 	for item in depth_layers:
 		match item.kind:
-			"hero": _hero(c,item.at,actors,t)
-			"companion": Rig.snake(c,item.at+Vector2(0,4),.27 if actors.fire else .24,actors.facing,actors.fire,t,2.0 if actors.moving else 1.0,0.0,actor_tint(item.at),Transform2D(0.0,origin))
+			"hero": _hero(c,item.at-Vector2(0,bridge_rise(item.at)),actors,t)
+			"companion": Rig.snake(c,item.at+Vector2(0,4-bridge_rise(item.at)),.27 if actors.fire else .24,actors.facing,actors.fire,t,2.0 if actors.moving else 1.0,0.0,actor_tint(item.at),Transform2D(0.0,origin))
 			"beast": _beast(c,item.obj,hero)
 			_: _furnish(c,item,hero)
 	for site in SITES:
@@ -590,5 +690,6 @@ func _prepare_depth(visible:Rect2,stage:int,hero:Vector2,companion:Vector2) -> v
 		if visible.grow(-120).has_point(p) and encounter_available(obj.id) and not (obj.id=="sentinel" and stage>=4):
 			depth_layers.append({"kind":"beast","at":p,"obj":obj})
 	if visible.has_point(hero): depth_layers.append({"kind":"hero","at":hero})
+	companion=on_bridge(companion)
 	if visible.has_point(companion): depth_layers.append({"kind":"companion","at":companion})
 	depth_layers.sort_custom(func(a,b): return a.at.y<b.at.y)

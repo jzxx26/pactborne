@@ -25,7 +25,9 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [ ] Measure Android frame pacing near the river, cottages, dense forest and combat; verify texture blending on the GPU.
 - [ ] Playtest the new atlas rendering on Android and PC, tune sprite scale, foliage readability, terrain seams and performance. Next: dedicated side-view combat sprite sets and effects, followed by original UI and story art. Keep content expansion separate until presentation is satisfying.
 - [x] v0.4.0: sprite-rig animation for combat, title, prologue and facilities; repaired prop mattes; wind, light and camera polish.
-- [ ] Playtest v0.4.0 on phones: frame rate, hit-stop feel, combat zoom.
+- [x] v0.4.0 phone check: 60 FPS in town (one device). Houses approved; trees, water and bridge needed work.
+- [x] v0.4.1: pixel-art river, arched footbridge with railings, bending and better-spaced trees.
+- [ ] Playtest v0.4.1 on phones: Wilds frame rate, hit-stop feel, combat zoom.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.
