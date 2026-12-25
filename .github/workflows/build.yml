@@ -122,6 +122,34 @@ jobs:
           mkdir -p build/android
           godot --headless --path . --export-debug Android build/android/Pactborne.apk
           test -s build/android/Pactborne.apk
+      - name: Export signed Android release
+        # Runs only once the owners add the signing secrets; see docs/RELEASE.md.
+        id: signed
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No release key configured; skipping the signed build."
+            exit 0
+          fi
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          mkdir -p build/android-release
+          godot --headless --path . --export-release Android build/android-release/Pactborne.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify build/android-release/Pactborne.apk
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - name: Upload signed Android release
+        if: steps.signed.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pactborne-android-release-${{ github.sha }}
+          path: build/android-release/
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload Android build
         uses: actions/upload-artifact@v4
         with:

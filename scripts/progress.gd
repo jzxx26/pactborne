@@ -3,6 +3,9 @@ extends RefCounted
 const Affinities = preload("res://scripts/affinities.gd")
 const Items = preload("res://scripts/items.gd")
 const SAVE_PATH = "user://pactborne_save_v1.json"
+# The journey replaced by "Begin new journey" or by a loaded save code.
+const PREVIOUS_PATH = "user://pactborne_save_previous.json"
+const CODE_PREFIX = "PACT1-"
 var stage: int = 0
 var player_name: String = ""
 var beast_name: String = ""
@@ -89,6 +92,46 @@ func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
 	return restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string(path)))
 
+## Copy the file, readable or not, before anything overwrites it.
+static func archive(path: String = SAVE_PATH, previous: String = PREVIOUS_PATH) -> bool:
+	if not FileAccess.file_exists(path): return true
+	return DirAccess.copy_absolute(ProjectSettings.globalize_path(path),ProjectSettings.globalize_path(previous))==OK
+
+static func has_previous(previous: String = PREVIOUS_PATH) -> bool:
+	var probe = new()
+	return probe.load_save(previous) and probe.stage>0
+
+## Exchange the two journeys, so returning to one never loses the other.
+func swap_previous(path: String = SAVE_PATH, previous: String = PREVIOUS_PATH) -> bool:
+	if not has_previous(previous): return false
+	var other = new()
+	other.load_save(previous)
+	if not archive(path,previous): return false
+	if not other.save(path):
+		# Put the backup back: the current journey is still intact at `path`.
+		other.save(previous)
+		return false
+	return load_save(path)
+
+## Portable text copy of a journey, for moving between installs.
+func to_code() -> String:
+	var packed = JSON.stringify(snapshot()).to_utf8_buffer()
+	return CODE_PREFIX+Marshalls.raw_to_base64(packed.compress(FileAccess.COMPRESSION_DEFLATE))+"-"+str(packed.size())
+
+static func from_code(code: String):
+	var text = code.strip_edges()
+	if not text.begins_with(CODE_PREFIX) or text.length()>60000: return null
+	var cut = text.rfind("-")
+	var size = text.substr(cut+1)
+	if cut<=CODE_PREFIX.length() or not size.is_valid_int() or int(size)<=0 or int(size)>200000: return null
+	var body = text.substr(CODE_PREFIX.length(),cut-CODE_PREFIX.length())
+	if RegEx.create_from_string("^[A-Za-z0-9+/]+={0,2}$").search(body)==null or body.length()%4!=0: return null
+	var raw = Marshalls.base64_to_raw(body).decompress(int(size),FileAccess.COMPRESSION_DEFLATE)
+	if raw.size()!=int(size): return null
+	var journey = new()
+	if not journey.restore_snapshot(JSON.parse_string(raw.get_string_from_utf8())) or journey.stage<=0: return null
+	return journey
+
 func restore_snapshot(data) -> bool:
 	if not data is Dictionary: return false
 	var version=data.get("version",0)
@@ -127,6 +170,17 @@ func restore_snapshot(data) -> bool:
 func practice(casts: int, points: int) -> void:
 	if fire and casts>0: mastery=maxi(mastery,mini(fire_cap,mastery+casts*points))
 
+## Say what training achieved, or what to do when it achieved nothing.
+func mastery_note(gained: int, casts: int) -> String:
+	if gained>0: return "Fire mastery +%d (%d/100)." % [gained,mastery]
+	if not fire: return ""
+	if mastery>=100: return "Fire is fully mastered."
+	if mastery>=fire_cap:
+		var cost=breakthrough_cost()
+		return "Fire mastery is at its cap of %d. Break through at the lab for %d Fire core%s." % [fire_cap,cost,"" if cost==1 else "s"]
+	if casts<=0: return "No Fire mastery: hit with Ember during a fight to train it."
+	return ""
+
 func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	var starting_mastery=mastery
 	if kind == "Training":
@@ -135,7 +189,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 			bond += 5
 			coins += 8
 			practice(casts,2)
-		return "Training complete. Bond +5, coins +8, Fire mastery +%d." % (mastery-starting_mastery) if won else "Training ended. No injuries or lost resources."
+		return ("Training complete. Bond +5, coins +8. "+mastery_note(mastery-starting_mastery,casts)).strip_edges() if won else "Training ended. No injuries or lost resources."
 	hp = clampi(remaining_hp, 1, max_hp())
 	if not won:
 		injury = mini(injury + 1, 5)
@@ -153,7 +207,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = 4
 	elif stage < 3: stage = 3
-	return "+%d %s · +%d coins · +8 bond · +%d Fire mastery · +1 twig%s" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12,mastery-starting_mastery," · +1 herb" if herbs else ""]
+	return ("+%d %s · +%d coins · +8 bond · +1 twig%s\n" % [gain,Items.item_name(core_id),18 if kind=="Ember Sentinel" else 12," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
 	return count_item("core_ember")>=1 and not studied

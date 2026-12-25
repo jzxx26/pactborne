@@ -14,11 +14,11 @@ const SITES = [
 	{"name":"Infirmary","at":Vector2(970,1120),"house":Vector2(877,975),"roof":Color("#507963"),"id":"heal","desc":"Restore vitality and treat injuries."}
 ]
 const ENCOUNTERS = [
-	{"id":"thorn_1","at":Vector2(1780,810),"name":"Thornback","kind":"Thornback"},
-	{"id":"thorn_2","at":Vector2(2180,1350),"name":"Thornback","kind":"Thornback"},
+	{"id":"thorn_1","at":Vector2(1780,810),"name":"Thornback","kind":"Thornback","desc":"Drops an Earth core."},
+	{"id":"thorn_2","at":Vector2(2180,1350),"name":"Thornback","kind":"Thornback","desc":"Drops an Earth core."},
 	{"id":"thorn_3","at":Vector2(2720,1020),"name":"Cinderback","kind":"Cinderback","desc":"Drops a Fire core."},
-	{"id":"thorn_4","at":Vector2(1870,1550),"name":"Thornback","kind":"Thornback"},
-	{"id":"sentinel","at":Vector2(2740,350),"name":"Ember Sentinel","kind":"Ember Sentinel"}
+	{"id":"thorn_4","at":Vector2(1870,1550),"name":"Thornback","kind":"Thornback","desc":"Drops an Earth core."},
+	{"id":"sentinel","at":Vector2(2740,350),"name":"Ember Sentinel","kind":"Ember Sentinel","desc":"Boss. Drops 3 Fire cores, once."}
 ]
 const PICKUPS = [
 	{"id":"t1","at":Vector2(1515,685),"kind":"twig","name":"Weathered twig"},

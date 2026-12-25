@@ -30,7 +30,9 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v0.4.1 phone check: 60 FPS in the Wilds (one device), visuals approved. Joystick too close to the corner; combat and interaction buttons needed work.
 - [x] v0.5.0: floating joystick, thumb-arc combat buttons with buffered taps, hold to retreat, walk-over pickups, tap-to-interact.
 - [x] v0.5.0 phone check: controls much better. Guard and Ember swapped on request.
-- [ ] Replace the placeholder combat button icons with better art.
+- [x] v0.6.0: painted pixel-art action icons and launcher icon, settings screen, new-journey confirmation with backup, save codes, Android Back handling, optional signed release build.
+- [ ] Owners: create the release signing key ([RELEASE.md](RELEASE.md)).
+- [ ] Sound: combat, footsteps, river, music, and volume settings.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.
