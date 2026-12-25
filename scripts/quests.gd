@@ -29,7 +29,7 @@ const STONES = [
 ]
 const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
 const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
-const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Researcher","mother":"Guardian serpent"}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent"}
 
 static func find(id:String) -> Dictionary:
 	for step in PROLOGUE:
@@ -184,7 +184,7 @@ const TALKS = {
 		["you","I'll look after it. Whatever it turns out to be."]
 	],
 	"assess":[
-		["researcher","Set {beast} on the plate, please. Don't worry. It only hums."],
+		["researcher","Orrin, research. Set {beast} on the plate, please. Don't worry. It only hums."],
 		["researcher","Rank F. Perfectly normal for a hatchling. Affinity... hm. One moment."],
 		["researcher","Serpents are Earth. Always. But there's no Earth here. There's nothing here at all. I've run it three times."],
 		["","Someone waiting in line laughs. \"Three days in the woods, for a garden snake?\""],
@@ -209,7 +209,7 @@ const TALKS = {
 		["researcher","Opening them now. Whatever you two are thinking, keep thinking it."]
 	],
 	"ember":[
-		["","{beast} coughs. A spark the size of a fingernail lands on the researcher's notes, and they catch."],
+		["","{beast} coughs. A spark the size of a fingernail lands on Orrin's notes, and they catch."],
 		["researcher","My notes! No, leave them, leave them. Look at {beast}! Is that... were there two heads this morning? I'd have written down two heads."],
 		["researcher","A serpent with Fire. There isn't a book in this building that says that can happen. It worked. My terrible theory worked!"],
 		["researcher","{trust} Somebody write that down. Not me. My notes are on fire."],
