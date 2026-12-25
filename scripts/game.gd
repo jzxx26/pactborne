@@ -43,6 +43,8 @@ var elder_alert: float = 0.0
 # Seconds into the awakening: the cores gather, then Fire takes hold.
 var awaken_age: float = 0.0
 const AWAKEN_FLASH = 2.6
+# When the title card takes over from the falling Sentinel.
+const FINALE_CARD = 4.6
 var dusk: float = 0.0
 # Someone who has finished the rescue before may take the short version.
 var replaying: bool = false
@@ -239,6 +241,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	update_layout()
 	elapsed += delta
+	if model.played>=0.0 and mode in ["hub","talk","fight","result","awakening","arena","mentor","lab","heal","forge","terminal","inventory","guide"]: model.played += minf(delta,.25)
 	toast_time = maxf(0, toast_time - delta)
 	sound.scene(mode,hero.x,delta)
 	dusk = move_toward(dusk,Quests.DUSK.get(model.prologue,0.0),delta*.5)
@@ -290,8 +293,14 @@ func _process(delta: float) -> void:
 				sound.play("heal")
 			treatment_kind=""
 	elif mode=="result" and duel!=null:
+		var before=result_elapsed
 		result_elapsed+=delta
 		duel.advance_result_visuals(minf(delta,.065))
+		if is_finale():
+			# The camera leans in on the beast, then lets the light out.
+			fight_zoom=lerpf(fight_zoom,1.42 if result_elapsed<BattleArt.BURST else 1.12,1.0-exp(-2.6*minf(delta,.15)))
+			for cue in [[.05,"roar",.62],[1.0,"growl",.55],[BattleArt.BURST,"slam",.6],[BattleArt.BURST,"fire_hit",.6],[BattleArt.BURST+.05,"awaken",.8],[FINALE_CARD,"victory",.9]]:
+				if before<cue[0] and result_elapsed>=cue[0]: sound.play(cue[1],cue[2],0.0)
 	queue_redraw()
 
 func advance_explorer(axis:Vector2,delta:float) -> void:
@@ -470,6 +479,13 @@ func quest_target() -> Vector2:
 		if best==Vector2.INF or hero.distance_to(place.at)<hero.distance_to(best): best = place.at
 	return best
 
+func is_finale() -> bool:
+	return mode=="result" and duel!=null and duel.result==1 and round_kind=="Ember Sentinel"
+
+## The first tap moves on to the card; the card's button leaves.
+func hurry_finale() -> void:
+	if is_finale() and result_elapsed>.6 and result_elapsed<FINALE_CARD: result_elapsed=FINALE_CARD-.001
+
 func fight_zoom_goal() -> float:
 	return clampf(960.0/(absf(duel.visual_player_x()-duel.enemy_x)+520.0),1.0,1.42)
 
@@ -568,7 +584,8 @@ func press_control(code: int) -> void:
 		"awakening":
 			if action=="interact": dispatch("return")
 		"result":
-			if action=="interact" and result_elapsed>=.65: dispatch("return")
+			if action in ["interact","strike"] and is_finale() and result_elapsed<FINALE_CARD: hurry_finale()
+			elif action=="interact" and result_elapsed>=(FINALE_CARD+1.0 if is_finale() else .65): dispatch("return")
 		"terminal":
 			if action=="terminal": dispatch("return")
 
@@ -637,6 +654,9 @@ func _press_at(pos: Vector2, index: int) -> void:
 		return
 	if mode=="talk":
 		dispatch("talk_next")
+		return
+	if is_finale():
+		hurry_finale()
 		return
 	if index==-1 and not touch_mode:
 		# A plain click acts on the world; only fingers create a joystick.
@@ -770,7 +790,7 @@ func finish_duel(won: bool) -> void:
 	release_all()
 	save_game()
 	mode = "result"
-	sound.play("victory" if won else "defeat",1.0,0.0)
+	if not is_finale(): sound.play("victory" if won else "defeat",1.0,0.0)
 	result_elapsed = 0.0 if duel.hp<=0 or won else .75
 
 func objective() -> String:
@@ -817,6 +837,7 @@ func begin_new_journey() -> void:
 	player_face=1
 	companion_pos = hero+Vector2(-36,20)
 	name_for_resume=false
+	model.played = 0.0
 	open_name("player")
 
 func change_setting(change: Callable) -> void:
@@ -979,6 +1000,8 @@ func dispatch(action: String) -> void:
 				mode = "terminal"
 		"inventory":
 			if mode=="terminal": mode="inventory"
+		"replay_finale":
+			if mode=="terminal": replay_finale()
 		"guide":
 			if mode=="terminal": mode="guide"
 		"forge":
@@ -1036,6 +1059,19 @@ func dispatch(action: String) -> void:
 			reset_joy()
 			mode = "title"
 	queue_redraw()
+
+## Watch the ending again. Nothing is fought, won or spent.
+func replay_finale() -> void:
+	if model.stage<4: return
+	start_duel("Ember Sentinel")
+	duel.player_x = 470
+	duel.enemy_x = 700
+	duel.enemy_hp = 0
+	duel.result = 1
+	duel.notice_time = 0.0
+	result_text = ""
+	result_elapsed = 0.0
+	mode = "result"
 
 func start_duel(kind: String, encounter_id: String = "") -> void:
 	active_encounter = encounter_id
@@ -1607,6 +1643,8 @@ func draw_facility() -> void:
 			tx(Vector2(660,356),"%d / 100" % model.mastery,22,MINT)
 			Art.bar(self,Rect2(74,370,714,17),model.mastery/100.0,Color("#ff9960"))
 			tx(Vector2(74,422),"Ember Sentinel: "+("Defeated" if model.stage>=4 else "Not defeated"),23,MINT if model.stage>=4 else DIM)
+			if model.stage>=4: button(Rect2(618,398,170,38),"Watch again","replay_finale")
+			if model.played>=0: tx(Vector2(430,535),"Time played: "+model.play_time(),23)
 			tx(Vector2(74,463),"Water / further affinities: not yet available",21,DIM)
 			tx(Vector2(74,496),"Fire mastery cap: %d" % model.fire_cap,20,GOLD)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
@@ -1695,7 +1733,7 @@ func draw_battlefield() -> void:
 	var f = duel.direction()
 	BattleArt.warning_ground(self,duel)
 	moon_shadow(p,105)
-	moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback"] else 170)
+	if not is_finale() or result_elapsed<BattleArt.BURST: moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback"] else 170)
 	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
 	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
 	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
@@ -1736,9 +1774,73 @@ func draw_hints(hints: Array) -> void:
 		tx(Vector2(x+wide+8,y+6),hint[1],16,TEXT)
 		x+=wide+font.get_string_size(hint[1],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+34.0
 
+func draw_finale() -> void:
+	hits.clear()
+	var e=result_elapsed
+	var burst=e-BattleArt.BURST
+	# Film bars instead of health bars: the fight is over.
+	var bar=62.0*smoothstep(0.0,.5,e)
+	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,bar)),Color.BLACK)
+	draw_rect(Rect2(bounds.position.x,bounds.end.y-bar,bounds.size.x,bar),Color.BLACK)
+	if burst>=0.0: draw_rect(bounds,Color(1,.90,.72,.72*(1.0-smoothstep(0.0,.75,burst))))
+	if e<FINALE_CARD:
+		if e>.6: tx(Vector2(bounds.end.x-(150 if touch_mode else 190),bounds.end.y-24),"Tap to skip" if touch_mode else "Click to skip",16,Color(TEXT,.45))
+		draw_rect(bounds,Color(.02,.03,.05,smoothstep(FINALE_CARD-.7,FINALE_CARD,e)))
+		return
+	draw_chapter_card(e-FINALE_CARD)
+
+func draw_chapter_card(age: float) -> void:
+	backdrop(.30)
+	var centre=Vector2(640,430)
+	Woodland.glow(self,world.glow,centre,Vector2(1250,760),Color(1,.46,.16,.34+.04*sin(elapsed*1.3)))
+	for i in range(3): draw_arc(Vector2(640,392),172+i*12,-elapsed*.05*(i+1),-elapsed*.05*(i+1)+TAU*(.92-.1*i),96,Color(1,.78,.46,[.34,.20,.12][i]),[2.5,1.6,1.2][i],true)
+	for i in range(70):
+		var v=fposmod(elapsed*(.05+i%4*.012)+i*.618,1.0)
+		draw_circle(Vector2(bounds.position.x+fposmod(i*173.0+sin(elapsed*.4+i)*30,bounds.size.x),bounds.end.y-v*bounds.size.y),1.0+i%3*.8,Color(1,.62+.2*sin(i),.28,.75*sin(v*PI)))
+	moon_shadow(Vector2(560,536),170)
+	moon_shadow(Vector2(735,538),190)
+	Rig.hero(self,Vector2(560,534),.98,1,Rig.idle_pose(elapsed),elapsed)
+	draw_set_transform(Vector2.ZERO)
+	Rig.snake(self,Vector2(752,544),.92,1,model.fire,elapsed)
+	draw_set_transform(Vector2.ZERO)
+	Woodland.arena_mist(self,world.glow,bounds,elapsed)
+	draw_texture_rect(vignette,bounds,false)
+	# Shade the sky so the moon never sits behind the title.
+	var top=bounds.position
+	var ink=Color(.015,.03,.05,.88)
+	for band in [[top.y,150.0,ink,ink],[150.0,250.0,ink,Color(ink,0.0)]]:
+		draw_polygon(PackedVector2Array([Vector2(top.x,band[0]),Vector2(bounds.end.x,band[0]),Vector2(bounds.end.x,band[1]),Vector2(top.x,band[1])]),PackedColorArray([band[2],band[2],band[3],band[3]]))
+	# Lettering arrives in three beats: chapter, title, then the record.
+	var one=smoothstep(.2,.8,age)
+	var two=smoothstep(.7,1.5,age)
+	var three=smoothstep(1.5,2.2,age)
+	ct(Vector2(640,72),"C H A P T E R   O N E   C O M P L E T E",20,Color(GOLD,one))
+	ct(Vector2(640,146+12*(1-two)),"A Spark Earned",66,Color(TEXT,two))
+	for s in [-1.0,1.0]: Art.line(self,Vector2(640+s*60,174),Vector2(640+s*(60+250*two),174),Color(GOLD,.7*two),1.5)
+	var facts=[[model.display_player(),"and "+model.display_beast()],["%d" % model.victories,"field victories"],["%d / 100" % model.mastery,"Fire mastery"],["%d" % model.bond,"bond"]]
+	if model.played>=0: facts.append([model.play_time(),"played"])
+	var w=196.0
+	var left=640-(facts.size()*w+(facts.size()-1)*12)*.5
+	for i in range(facts.size()):
+		var box=Rect2(left+i*(w+12),556+14*(1-three),w,66)
+		panel(box,Color(.04,.09,.11,.88*three),Color(GOLD,.55*three),9)
+		ct(Vector2(box.get_center().x,box.position.y+30),facts[i][0],fit_caption(facts[i][0],w-20,24),Color(GOLD,three))
+		ct(Vector2(box.get_center().x,box.position.y+53),facts[i][1],fit_caption(facts[i][1],w-20,16),Color(TEXT,.85*three))
+	if age>1.0: button(Rect2(500,bounds.end.y-70,280,54),"Return to Brackenreach","return",true)
+	var lines=result_text.split("\n")
+	if not lines[0].is_empty():
+		tx(Vector2(safe.position.x+8,bounds.end.y-36),lines[0].replace(" · ","  ·  "),fit_caption(lines[0],470,17),Color(MINT,three))
+	if lines.size()>1 and lines[1].contains("cap"):
+		var note="Raise your Fire cap at Orrin's lab"
+		tx(Vector2(safe.end.x-8-ThemeDB.fallback_font.get_string_size(note,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,bounds.end.y-36),note,17,Color(GOLD,three))
+	draw_rect(bounds,Color(.02,.03,.05,1.0-smoothstep(0.0,.7,age)))
+
 func draw_fight() -> void:
 	if duel == null: return
 	draw_battlefield()
+	if is_finale():
+		draw_finale()
+		return
 	draw_rect(Rect2(bounds.position,Vector2(bounds.size.x,100-bounds.position.y)),Color(0.04,0.1,0.13,.93))
 	tx(Vector2(28,29),model.display_player(),fit_caption(model.display_player(),400,20),GOLD)
 	tx(Vector2(28,55),"%d / %d HP" % [maxi(0,int(duel.hp)),int(duel.max_hp)],21)
@@ -1762,8 +1864,7 @@ func draw_fight() -> void:
 		draw_rect(bounds,Color(.02,.05,.07,.75))
 		panel(Rect2(305,170,670,380),SURFACE,GOLD)
 		ct(Vector2(640,232),"VICTORY" if duel.result==1 else "RETREATED",45,GOLD if duel.result==1 else RED)
-		var finale:bool=duel.result==1 and round_kind=="Ember Sentinel"
-		ct(Vector2(640,272),"Chapter One complete" if finale else round_kind,24,GOLD if finale else DIM)
+		ct(Vector2(640,272),round_kind,24,DIM)
 		# Loot first, then the training note in its own colour.
 		var lines=result_text.split("\n")
 		text_wrap(Vector2(352,322),lines[0],575,22,TEXT,30)

@@ -149,7 +149,64 @@ static func hero(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		var glint=.5+.5*sin(t*9.0)
 		c.draw_circle(at.tip,3+glint*2,Color(.8,1,1,.5))
 
+# The Sentinel's end: it cracks with light, bursts, and leaves embers.
+const BURST = 1.9
+
+static func sentinel_end(c:CanvasItem,p:Vector2,face:float,t:float,e:float) -> void:
+	var heart=p+Vector2(0,-92)
+	if e<BURST:
+		var u=e/BURST
+		var rage=smoothstep(.10,1.0,u)
+		var pose=Rig.beast_pose()
+		var rear=sin(minf(u*1.5,1.0)*PI*.5)
+		pose.tilt=-.36*rear
+		pose.head=-.40*rear
+		pose.lift=[40.0*rear,30.0*rear,0.0,0.0]
+		pose.crouch=10.0*sin(u*PI)
+		var shiver=Vector2(sin(t*61.0),cos(t*47.0)*.5)*(1.5+7.0*rage*rage)
+		glow(c,heart,260+520*rage,Color(1,.42,.10,.20+.55*rage))
+		# Shafts of light push out through the bark before it gives way.
+		for i in range(11):
+			var open=smoothstep(.18+i*.055,.30+i*.055,u)
+			if open<=0.0: continue
+			var a=i*2.399+t*.22
+			var reach=(170.0+90.0*sin(i*4.1))*open*(.8+rage)
+			var side=Vector2.from_angle(a).orthogonal()*(5.0+15.0*rage)
+			var tip=heart+Vector2.from_angle(a)*reach
+			c.draw_polygon(PackedVector2Array([heart-side*.3,tip-side,tip+side,heart+side*.3]),PackedColorArray([Color(1,.93,.70,.75*open),Color(1,.60,.20,0),Color(1,.60,.20,0),Color(1,.93,.70,.75*open)]))
+		Rig.beast(c,"sentinel",p+shiver,.86,face,pose,t,Color.WHITE.lerp(Color(3.4,1.9,1.0),rage),frame)
+		for i in range(26):
+			var v=fposmod(t*(.5+rage)+i*.618,1.0)
+			c.draw_circle(p+Vector2(sin(i*5.3)*110,-10-v*230),(1.4+2.6*rage)*(1-v)+.4,Color(1,.72,.32,(1-v)*rage))
+		return
+	var a=e-BURST
+	var out=1.0-pow(1.0-clampf(a/1.1,0,1),3.0)
+	glow(c,heart,900*out+260,Color(1,.55,.18,.75*(1.0-smoothstep(.1,1.8,a))))
+	for i in range(4):
+		var life=clampf(1.0-(a-i*.10)/1.0,0,1)
+		if a>i*.10: c.draw_arc(heart,60+out*(420+i*95),0,TAU,90,Color(1,.78,.42,life*[.95,.6,.4,.25][i]),[9.0,5.0,3.0,2.0][i],true)
+	# Splinters of bark and stone tumble out, then rest where they fall.
+	for i in range(30):
+		var dir=Vector2.from_angle(-PI*(.04+.92*fposmod(i*.618,1.0)))
+		var speed=260.0+fposmod(i*97.0,330.0)
+		var when=minf(a,1.5)
+		var at=heart+dir*speed*when+Vector2(0,430*when*when)
+		at.y=minf(at.y,p.y+8+i%5*5)
+		var spin=i*1.7+(when*9.0 if at.y<p.y+8 else 0.0)
+		var size=5.0+i%4*3.0
+		var chunk=PackedVector2Array()
+		for k in range(4): chunk.append(at+Vector2.from_angle(spin+k*TAU/4.0)*size*[1.0,.6,.9,.5][k])
+		c.draw_colored_polygon(chunk,Color([Color("#5a3a28"),Color("#7b4a2c"),Color("#6c6a64")][i%3],1.0-smoothstep(2.6,4.6,a)))
+	# A slow rain of embers rises for as long as the scene is on screen.
+	for i in range(64):
+		var v=fposmod(a*.16+i*.618,1.0)
+		var spread=minf(1.0,a*1.6)
+		c.draw_circle(p+Vector2(sin(i*3.7+a*.5)*520*spread*(.25+fposmod(i*.37,1.0)*.75),10-v*430),(1.0+i%3*.9)*(1.0-v*.6),Color(1,.60+.25*sin(i),.24,sin(v*PI)*minf(1.0,a*2.0)))
+
 static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
+	if d.kind=="Ember Sentinel" and d.result==1:
+		sentinel_end(c,p,-d.direction(),t,end_time)
+		return
 	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
 	var size=.86 if boss else (.76 if d.kind=="Elder Thornback" else .60)
