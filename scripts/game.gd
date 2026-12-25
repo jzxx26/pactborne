@@ -1805,6 +1805,11 @@ func draw_chapter_card(age: float) -> void:
 	draw_set_transform(Vector2.ZERO)
 	Woodland.arena_mist(self,world.glow,bounds,elapsed)
 	draw_texture_rect(vignette,bounds,false)
+	# Shade the sky so the moon never sits behind the title.
+	var top=bounds.position
+	var ink=Color(.015,.03,.05,.88)
+	for band in [[top.y,150.0,ink,ink],[150.0,250.0,ink,Color(ink,0.0)]]:
+		draw_polygon(PackedVector2Array([Vector2(top.x,band[0]),Vector2(bounds.end.x,band[0]),Vector2(bounds.end.x,band[1]),Vector2(top.x,band[1])]),PackedColorArray([band[2],band[2],band[3],band[3]]))
 	# Lettering arrives in three beats: chapter, title, then the record.
 	var one=smoothstep(.2,.8,age)
 	var two=smoothstep(.7,1.5,age)
