@@ -86,6 +86,13 @@ static func round_button(c:CanvasItem,at:Vector2,radius:float,icon:String,label:
 	Art.centered(c,at+Vector2(0,radius*.70)+Vector2(1,1.5),label,font,Color(1,.93,.76,.55) if primary else Color(0,0,0,.65))
 	Art.centered(c,at+Vector2(0,radius*.70),label,font,mark)
 
+## Which key does this, shown on the rim of a button for PC players.
+static func key_badge(c:CanvasItem,at:Vector2,label:String) -> void:
+	var font=14
+	var wide=maxf(26.0,ThemeDB.fallback_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,font).x+14.0)
+	Art.panel(c,Rect2(at-Vector2(wide*.5,12),Vector2(wide,24)),Color(.94,.90,.80,.97),Color("#5a4a34"),6)
+	Art.centered(c,at+Vector2(0,5),label,font,INK)
+
 static func draw_icon(c:CanvasItem,icon:String,center:Vector2,size:float,tint:Color=Color.WHITE) -> void:
 	var cell=ICONS.find(icon)
 	if cell<0: return

@@ -13,7 +13,7 @@ const LOOPS = ["title","explore","battle","river","forest"]
 const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_stone":-15.0,"step_wood":-14.0,"swing":-8.0,"dodge":-6.0,
 	"growl":-6.0,"roar":-2.0,"creak":-8.0,"pickup":-6.0,"coins":-9.0,"heal":-6.0,"victory":-3.0,"defeat":-3.0,"claw":-5.0,"forge":-6.0,"hurt":-2.0}
 # Which song and how much forest each screen wants.
-const SCENES = {"title":"title","confirm_new":"title","settings":"title","intro":"title","name_player":"title","name_beast":"title",
+const SCENES = {"title":"title","confirm_new":"title","settings":"title","controls":"title","intro":"title","name_player":"title","name_beast":"title",
 	"hub":"explore","arena":"explore","lab":"explore","mentor":"explore","heal":"explore","terminal":"explore","inventory":"explore","guide":"explore","forge":"explore",
 	"fight":"battle","result":"","awakening":""}
 var streams: Dictionary = {}

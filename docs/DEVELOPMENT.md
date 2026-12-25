@@ -14,13 +14,13 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 
 ### Controls
 - Exploration: drag anywhere on the left side, or WASD/arrows. Use the action button, tap the highlighted target, or E. Items are picked up by walking over them.
-- Fight: joystick left/right or A/D, J strike, K command companion (locked before Fire), L evade, Space guard. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same; retreat is a half-second hold.
+- Fight: joystick left/right or A/D, right click strike, Q command companion (locked before Fire), Shift evade, Space guard; all rebindable. Hold a horizontal direction when evading to roll that way; neutral evasion retreats unless cornered near an enemy, in which case it escapes through the opponent. Mobile buttons do the same; retreat is a half-second hold.
 - Desktop F11 toggles full screen; Android uses landscape immersive mode. On Android system gesture bars may still be controlled by the OS.
 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `1.0.0`, version code 17 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.1.0`, version code 18 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -109,3 +109,8 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - `sound.gd` owns playback: a 12-voice effects pool, cross-faded loops chosen by `SCENES`, and `listen(duel)`, which reads combat changes without altering them. Add a screen to `SCENES` or it defaults to the exploration song.
 - River volume follows the hero's distance to it. Footsteps use `world.surface()`.
 - Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.
+
+### Keyboard and mouse (v1.1.0)
+- `bindings.gd` maps physical keys and mouse buttons (stored negative) to actions. Read input through `_held(action)` or `press_control(code)`; do not test key constants elsewhere.
+- Rebinding a key already in use swaps the two actions, so none is left without a control. J, K, L, H, I, Enter and the arrows remain alternates unless reassigned. Esc, F3, F11 and left click are reserved.
+- `touch_mode` decides whether the joystick or key badges are drawn. It follows the last device used, and is always on for mobile exports.

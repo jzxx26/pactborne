@@ -35,6 +35,9 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v0.7.0: original synthesized sound effects, river and forest ambience, three songs, volume settings.
 - [x] v0.7.0 phone check: audio approved.
 - [x] v1.0.0: Chapter One release. Release signing configured.
+- [x] v1.0.0 PC playtest (friend, no help given): finished Chapter One in about 15 minutes; could not tell how to attack; found the boss easy.
+- [x] v1.1.0: PC keys shown on screen, right click to strike, Q for Ember, rebindable controls.
+- [ ] Balance: review Ember Sentinel difficulty and Chapter One length.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.
