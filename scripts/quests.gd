@@ -18,6 +18,15 @@ const PROLOGUE = [
 	{"id":"hatch","goal":"Keep the egg warm."},
 	{"id":"assess","goal":"Take your companion to the research lab.","site":"lab","talk":"assess"}
 ]
+## "What the Sentinel Kept": opens once the Sentinel has fallen.
+const RUIN = [
+	{"id":"tell","goal":"Tell Master Ivara about the Sentinel.","site":"mentor","talk":"tell"},
+	{"id":"gate","goal":"Look behind the Sentinel's ring of stones.","place":"gate"},
+	{"id":"vault","goal":"Explore the vault beneath the thorns.","place":"gate"},
+	{"id":"debrief","goal":"Tell Orrin what you found.","site":"lab","talk":"debrief"}
+]
+const GATE = Vector2(2768,290)
+const VAULT_NEEDS = {"v_gate":[],"v_thorn1":["v_gate"],"v_thorn2":["v_gate"],"v_lit":["v_thorn1"],"v_sentry":["v_lit"],"v_map":["v_sentry"],"v_chest":["v_thorn2"],"v_camp":["v_thorn1"]}
 const HOLLOW = Vector2(1500,1330)
 const GLADE = Vector2(2900,1890)
 const MOSS = [Vector2(1196,470),Vector2(1190,1240),Vector2(1200,1600)]
@@ -32,7 +41,7 @@ const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
 const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent"}
 
 static func find(id:String) -> Dictionary:
-	for step in PROLOGUE:
+	for step in PROLOGUE+RUIN:
 		if step.id==id: return step
 	return {}
 
@@ -44,6 +53,18 @@ static func order(id:String) -> int:
 static func after(id:String) -> String:
 	var i=order(id)+1
 	return PROLOGUE[i].id if i<PROLOGUE.size() else COMPLETE
+
+static func after_ruin(id:String) -> String:
+	for i in range(RUIN.size()-1):
+		if RUIN[i].id==id: return RUIN[i+1].id
+	return COMPLETE
+
+static func vault_goal(marks:Dictionary) -> String:
+	if marks.get("v_map",false)==true: return "Leave the vault and find Orrin."
+	if marks.get("v_sentry",false)==true: return "Follow the open passage north."
+	if marks.get("v_lit",false)==true: return "Defeat the Vault Sentry."
+	if marks.get("v_thorn1",false)==true: return "Light all three braziers before the draught puts them out."
+	return "Burn a way through the thorns."
 
 static func moss_count(marks:Dictionary) -> int:
 	var n=0
@@ -74,6 +95,9 @@ static func places(id:String,marks:Dictionary) -> Array[Dictionary]:
 			for i in range(stones_lit(marks),STONES.size()):
 				var stone=STONES[i]
 				list.append({"id":"q_"+stone.id,"type":"quest","at":stone.at,"name":stone.name,"desc":stone.desc,"verb":"Light","icon":"ember"})
+		"gate":
+			var open:bool=marks.get("v_gate",false)==true
+			list.append({"id":"q_gate","type":"quest","at":GATE,"name":"Buried steps" if open else "Wall of dead thorns","desc":"Cold air rises from below." if open else "No blade has ever cut it.","verb":"Go down" if open else "Burn","icon":"door" if open else "ember"})
 		"bloom":
 			list.append({"id":"q_bloom","type":"quest","at":GLADE,"name":"Lanternbloom","desc":"It glows like a held breath.","verb":"Take","icon":"pouch"})
 	return list
@@ -217,6 +241,60 @@ const TALKS = {
 		["you","If there was room for Fire..."],
 		["researcher","...then there may be room for something else. Yes. I haven't slept since I thought of it."],
 		["researcher","Keep this between us for now, would you? Not everyone who hears \"empty core\" will be as happy for {beast} as I am."]
+	],
+	"tell":[
+		["ivara","Don't tell me. I heard it from here. So did half the valley."],
+		["ivara","You're both standing. Good. Sit down anyway."],
+		["you","It never left that ring of stones. Not once, not even when it was losing."],
+		["ivara","I've watched that thing for forty years, and it has never taken one step past them. I used to think it was only stubborn."],
+		["ivara","But nothing stands in one spot for that long unless it's standing in front of something. Go back. Look behind it."],
+		["you","There's nothing there but a wall of dead thorns."],
+		["ivara","Steel won't touch those. I tried, when I was young and knew everything. But you have something I didn't."]
+	],
+	"burned":[
+		["","{beast} breathes in. The thorns have been dry for longer than the town has had a name. They go up all at once."],
+		["","Behind them, steps lead down into the dark. The air that rises is cold, and perfectly still."]
+	],
+	"enter":[
+		["","The walls are cut so cleanly that the joints barely show. Nobody in Brackenreach builds like this."],
+		["you","Stay close, {beast}. You're the only light we've got."]
+	],
+	"mural1":[
+		["","A carving. People in long robes tip jars over a row of sleeping beasts. Fire pours from one jar, water from the next. Others are too worn to name."],
+		["","The last beast in the row is a serpent. Nobody is pouring anything over it. They have all stepped back, as if to give it room."]
+	],
+	"mural2":[
+		["","The same serpent, coiled around a door. A stone beast stands in front of it, looking outward."],
+		["you","So the Sentinel wasn't keeping something in. It was keeping people out."]
+	],
+	"camp":[
+		["","A bedroll, a cold lamp, and a crate with the maker's mark scraped off. The boot prints around it are weeks old, not years."],
+		["","The crate is full of cores, but they are black, and as light as eggshell. Something has been drawn out of them."],
+		["you","The thorns were never cut. So how did they get in here?"],
+		["choice",[["Take one for Orrin","took","","It weighs nothing. {beast} won't go near the hand that is holding it."],["Leave them where they are","left","","You wipe your hands on your cloak, though they are clean. {beast} seems relieved."]]]
+	],
+	"waking":[
+		["","All three flames stand up straight. The draught stops."],
+		["","By the far door, a stone beast you had taken for a statue opens two blue eyes."]
+	],
+	"map":[
+		["","{beast} lowers both heads and breathes into the basin. The fire doesn't settle. It runs."],
+		["","Lines of flame race across the floor and up the wall, over a great carved serpent with more heads than you can count."],
+		["","It's a map. This room is one small mark on it. There are many others, with a thin line tying each to the next."],
+		["you","That's the bridge. That's the river... and there's one right underneath it."],
+		["","One mark has no line at all. It has been carved apart from the others, with a small round shape inside it."],
+		["you","An egg. {beast}, I think that's where she found you."],
+		["","{beast} looks at it for a long time. The nearest line runs from the fire under your feet to the river. There, the stone is wet."]
+	],
+	"debrief":[
+		["researcher","Slowly. Start again from \"the floor caught fire\"."],
+		["researcher","Rooms under the whole valley, all joined together. And a guard that stood outside until it had forgotten why. Oh, I'm never going to sleep again."],
+		["researcher","{husk}"],
+		["researcher","Say nothing in town. If somebody else is looking for these rooms, I'd rather they didn't know that we are too."],
+		["you","The nearest one is under the river."],
+		["researcher","Water. Fire and water, in one small snake. I'd call that impossible, but I said that last time, and lost my notes."],
+		["researcher","Give me time to work out how you'll breathe down there. And, {player}? Whoever carved that map wanted it to be followed. Let's find out why before we follow it too far."],
+		["day","What the Sentinel Kept","The river has always been there. Tonight it sounds as if it's waiting."]
 	]
 }
 const MEMORIES = {"open":" My son says you held out an empty hand.","wait":" My son says you put down your blade and sat with him."}
@@ -230,7 +308,10 @@ static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array
 	var trust="And the reading jumped before the cores even opened."
 	for key in TRUST:
 		if marks.get(key,false)==true: trust=TRUST[key].format({"beast":beast})
-	var words={"player":player,"beast":beast,"memory":memory,"trust":trust}
+	var husk="And you're sure you were alone down there? It's only... you said the dust by the door was already disturbed. I don't like that."
+	if marks.get("took",false)==true: husk="And this black core you brought me. It isn't burnt out. It's been emptied. I don't know how to do that, and I don't want to meet anyone who does."
+	elif marks.get("left",false)==true: husk="And a crate of black, empty cores? You were right not to touch them. Cores don't end up like that by themselves. Somebody emptied them."
+	var words={"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

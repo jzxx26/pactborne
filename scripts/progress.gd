@@ -54,6 +54,33 @@ func in_prologue() -> bool:
 func has_companion() -> bool:
 	return Quests.order(prologue)>=Quests.order("assess")
 
+## "What the Sentinel Kept". Waits on its first step until the boss falls.
+var ruin: String = Quests.RUIN[0].id
+
+func in_ruin() -> bool:
+	return stage>=4 and fire and not in_prologue() and ruin!=Quests.COMPLETE
+
+## The step the player is on now, whichever story it belongs to.
+func story_step() -> String:
+	return prologue if in_prologue() else ruin if in_ruin() else Quests.COMPLETE
+
+func complete_ruin(step: String) -> bool:
+	if not in_ruin() or step!=ruin: return false
+	if step=="gate" and marks.get("v_gate",false)!=true or step=="vault" and marks.get("v_map",false)!=true: return false
+	ruin=Quests.after_ruin(step)
+	return true
+
+## Set a vault flag once, and only after everything it depends on.
+func vault_mark(key: String) -> bool:
+	if stage<4 or not fire or ruin=="tell" or not Quests.VAULT_NEEDS.has(key) or marks.get(key,false)==true: return false
+	for need in Quests.VAULT_NEEDS[key]:
+		if marks.get(need,false)!=true: return false
+	marks[key]=true
+	if key=="v_chest":
+		add_item("core_ember",2)
+		coins+=40
+	return true
+
 func start_prologue() -> void:
 	prologue=Quests.PROLOGUE[0].id
 	marks={}
@@ -153,7 +180,7 @@ func save(path: String = SAVE_PATH) -> bool:
 	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played, "ruin": ruin}
 
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
@@ -228,7 +255,9 @@ func restore_snapshot(data) -> bool:
 	played=maxf(-1.0,float(seconds)) if seconds is float or seconds is int else -1.0
 	# An unknown step must never lock a journey: treat it as finished.
 	prologue=str(data.get("prologue",Quests.COMPLETE))
-	if Quests.find(prologue).is_empty(): prologue=Quests.COMPLETE
+	ruin=str(data.get("ruin",Quests.RUIN[0].id))
+	if ruin!=Quests.COMPLETE and not Quests.RUIN.any(func(s): return s.id==ruin): ruin=Quests.RUIN[0].id
+	if Quests.order(prologue)>=Quests.PROLOGUE.size(): prologue=Quests.COMPLETE
 	mastery=mastery
 	var minimum_cap=maxi(20,ceili(mastery/20.0)*20)
 	fire_cap=clampi(maxi(minimum_cap,int(data.get("fire_cap",20))),20,100)
@@ -269,7 +298,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 		return "Retreated with injuries. Visit the infirmary."
 	victories += 1
 	var gain = 3 if kind == "Ember Sentinel" else 1
-	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback"] else "core_earth"
+	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback","Vault Sentry"] else "core_earth"
 	add_item(core_id,gain)
 	add_item("twig")
 	var herbs = victories%3==0

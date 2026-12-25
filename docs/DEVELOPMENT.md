@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `1.5.0`, version code 22 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.6.0`, version code 23 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -109,6 +109,12 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - `sound.gd` owns playback: a 12-voice effects pool, cross-faded loops chosen by `SCENES`, and `listen(duel)`, which reads combat changes without altering them. Add a screen to `SCENES` or it defaults to the exploration song.
 - River volume follows the hero's distance to it. Footsteps use `world.surface()`.
 - Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.
+
+### The buried vault (v1.6.0)
+- `scripts/vault.gd` is a second explorable place with the same movement interface as `world.gd`. `game.gd` picks one through `area()`. Below ground `hero` holds vault coordinates and `surface_spot` keeps the position above; saves always store the surface position.
+- Story steps are `Quests.RUIN`, stored in `progress.ruin` (optional save key). Vault flags use the `v_` prefix in `marks`; `vault_mark()` enforces `Quests.VAULT_NEEDS` and pays rewards once.
+- Light is computed per floor corner in `vault.light()`; actors and props are tinted from the same function.
+- Art comes from `tools/build_vault.py` (`assets/woodland/vault.webp`, `scripts/vault_atlas.gd`).
 
 ### Playable prologue (v1.3.0)
 - `scripts/quests.gd`: steps, goals, places, dialogue and the glade guardian's patrol. Data and pure functions only. Step IDs are saved, so never rename them.

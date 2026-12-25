@@ -5,6 +5,7 @@ const Woodland = preload("res://scripts/woodland_art.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const Art = preload("res://scripts/art.gd")
 const PEOPLE = preload("res://assets/woodland/people.webp")
+const Vault = preload("res://scripts/vault.gd")
 const CELL = Vector2(160,264)
 const FEET = Vector2(80,254)
 const INDEX = {"maren":0,"ivara":1,"researcher":2}
@@ -28,6 +29,8 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	for i in range(Quests.STONES.size()):
 		var lit:bool=quest.step in ["bloom","brew"] or (quest.step=="stones" and i<Quests.stones_lit(quest.marks))
 		list.append({"kind":"story","draw":"stone","at":Quests.STONES[i].at,"id":Quests.STONES[i].id,"lit":lit})
+	if quest.marks.get("v_gate",false)!=true or quest.get("burn",9.0)<1.6: list.append({"kind":"story","draw":"gate","at":Vector2(2776,262)})
+	else: list.append({"kind":"story","draw":"steps","at":Vector2(2776,250)})
 	var at=Quests.order(quest.step)
 	if at>=Quests.order("patrol") and at<=Quests.order("heal"):
 		var threatened:bool=quest.step=="patrol" and quest.marks.get("guarded",false)!=true
@@ -43,7 +46,7 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	return list
 
 static func shadow(c:CanvasItem,world,item:Dictionary) -> void:
-	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0}[item.draw]
+	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0,"gate":120.0,"steps":1.0}[item.draw]
 	Woodland.shadow(c,world.ground_shadow,item.at+Vector2(3,0),Vector2(wide,wide*.36),.8)
 
 static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) -> void:
@@ -75,6 +78,13 @@ static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) ->
 				c.draw_circle(q,3.6,Color("#3f7a68"))
 				c.draw_circle(q+Vector2(-.8,-1.2),2.3,Color("#9fdcc4"))
 			Woodland.glow(c,world.glow,p-Vector2(0,8),Vector2(76,52),Color(SILVER,.34+.12*sin(t*2.2+p.y)))
+		"gate": Vault.thorn_wall(c,world.glow,p,132.0,quest.get("burn",-1.0) if quest.marks.get("v_gate",false)==true else -1.0,tint*Color(1.05,1.0,.95),t)
+		"steps":
+			c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.40),world.origin+p+Vector2(0,20)))
+			c.draw_circle(Vector2.ZERO,44,Color(.02,.03,.05,.95))
+			for i in range(4): c.draw_arc(Vector2(0,10-i*13),40-i*6,.35,PI-.35,20,Color(.42,.48,.52,.75-.17*i),5,true)
+			c.draw_set_transform(world.origin)
+			Woodland.glow(c,world.glow,p+Vector2(0,4),Vector2(170,120),Color(.45,.70,1.0,.34+.06*sin(t*1.6)))
 		"stone": _stone(c,world,p,item,t,tint)
 		"bloom": _bloom(c,world,p,t)
 

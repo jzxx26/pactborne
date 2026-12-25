@@ -39,6 +39,8 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.1.0: PC keys shown on screen, right click to strike, Q for Ember, rebindable controls.
 - [x] v1.2.0: faster and tougher opponents with combos and lunges, Sentinel second phase, Fire-scaled Wilds. Tuned with simulated players.
 - [x] v1.2.0 difficulty: owner approved it after learning the attack patterns. Keep it; do not make fights easier.
+- [x] v1.6.0: "What the Sentinel Kept": thorn wall burned with Fire, explorable vault, brazier puzzle, Vault Sentry, map of further rooms, Orrin scene. Completes B3.
+- [ ] Next: Water. Agree its story beats, place, ability and fights with the owners before building.
 - [x] v1.5.0: Sentinel death sequence, Chapter One ending card, rewatch from the terminal, saved play time (optional `played` key).
 - [x] v1.4.0: Fire awakening scene with the researcher's theory, trial and aftermath (start of B3).
 - [x] v1.3.0: playable prologue "The Serpent's Debt" (B1 basics and B2): dialogue, choices, moonmoss, waystone riddle, sneaking glade, egg, pact and assessment.

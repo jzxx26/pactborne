@@ -249,8 +249,9 @@ def researcher():
     return f.image()
 
 
-sheet = np.zeros((H, W * 3, 4), np.uint8)
-for i, make in enumerate((maren, ivara, researcher)):
-    sheet[:, i * W:(i + 1) * W] = make()
-cv2.imwrite(str(OUT), sheet, [cv2.IMWRITE_WEBP_QUALITY, 101])
-print(OUT, OUT.stat().st_size)
+if __name__ == "__main__":
+    sheet = np.zeros((H, W * 3, 4), np.uint8)
+    for i, make in enumerate((maren, ivara, researcher)):
+        sheet[:, i * W:(i + 1) * W] = make()
+    cv2.imwrite(str(OUT), sheet, [cv2.IMWRITE_WEBP_QUALITY, 101])
+    print(OUT, OUT.stat().st_size)

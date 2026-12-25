@@ -15,7 +15,7 @@ const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_s
 # Which song and how much forest each screen wants.
 const SCENES = {"title":"title","confirm_new":"title","settings":"title","controls":"title","intro":"title","name_player":"title","name_beast":"title",
 	"hub":"explore","arena":"explore","lab":"explore","mentor":"explore","heal":"explore","terminal":"explore","inventory":"explore","guide":"explore","forge":"explore",
-	"talk":"explore","fight":"battle","result":"","awakening":""}
+	"talk":"explore","vault":"title","fight":"battle","result":"","awakening":""}
 var streams: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
 var loops: Dictionary = {}
@@ -116,7 +116,7 @@ func begin_duel() -> void:
 ## Turns this frame's changes in the duel into sound.
 func listen(duel) -> void:
 	var boss:bool=duel.kind=="Ember Sentinel"
-	var wooden:bool=duel.kind=="Training"
+	var wooden:bool=duel.kind in ["Training","Vault Sentry"]
 	if duel.strike_index!=_swings: play("swing")
 	if duel.evade>_evade: play("dodge")
 	if duel.cast>_cast:

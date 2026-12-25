@@ -9,7 +9,7 @@ const GOLD = Color("#ffd98f")
 const FIRE = Color("#ff9b52")
 const MINT = Color("#8ee6df")
 const HERO_SCALE = .60
-const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel"}
+const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel","Vault Sentry":"construct"}
 ## Cool moonlight multiplies the daylight sprites into the arena painting.
 const MOON = Color(.90,.96,1.06)
 ## Shake transform shared by every rig drawn in the current frame.
@@ -209,7 +209,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		return
 	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
-	var size=.86 if boss else (.76 if d.kind=="Elder Thornback" else .60)
+	var size=.86 if boss else (.76 if d.kind in ["Elder Thornback","Vault Sentry"] else .60)
 	var pose=Rig.beast_idle(t)
 	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
 	var prep=0.0
@@ -263,6 +263,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		offset.x-=face*11*jolt
 		pose.head-=.16*jolt
 	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
+	if d.kind=="Vault Sentry": tint*=Color(.80,.90,1.06)
 	if d.kind=="Elder Thornback": tint*=Color(.88,.82,.92)
 	if d.result==1:
 		var fall=smoothstep(0.0,.55,end_time)
@@ -276,6 +277,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	var eye=Rig.beast(c,BEAST_NAMES.get(d.kind,"thornback"),p+offset,size,face,pose,t,tint,frame)
 	if d.result!=1:
 		var glow=Color("#ffb05a") if not d.kind in ["Thornback","Elder Thornback"] else Color("#c9f07a")
+		if d.kind=="Vault Sentry": glow=Color("#7ad0ff")
 		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
 		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
 	if d.enraged and d.result!=1:
