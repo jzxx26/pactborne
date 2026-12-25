@@ -11,6 +11,7 @@ const Rig = preload("res://scripts/sprite_rig.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const FIGHT_LIFT = 46.0
+const Sound = preload("res://scripts/sound.gd")
 const Settings = preload("res://scripts/settings.gd")
 # One colour per core, shared by the minimap, its key and the guide.
 const FIRE_DOT = Color("#ffb35e")
@@ -30,6 +31,7 @@ const INTRO = [
 ]
 var model = Progress.new()
 var settings = Settings.new()
+var sound: Sound
 var previous_available: bool = false
 var mode: String = "title"
 var dialogue_index: int = 0
@@ -201,6 +203,9 @@ func _ready() -> void:
 	create_name_editor()
 	update_layout()
 	settings.load_from()
+	sound=Sound.new()
+	add_child(sound)
+	sound.apply(settings)
 	# Back closes the current screen; only the title screen leaves the game.
 	get_tree().quit_on_go_back=false
 	model.load_save()
@@ -216,6 +221,7 @@ func _process(delta: float) -> void:
 	update_layout()
 	elapsed += delta
 	toast_time = maxf(0, toast_time - delta)
+	sound.scene(mode,hero.x,delta)
 	if mode == "hub":
 		world.step(delta)
 		var axis = Vector2(_axis(KEY_D, KEY_A, KEY_RIGHT, KEY_LEFT, "right", "left"), _axis(KEY_S, KEY_W, KEY_DOWN, KEY_UP, "down", "up"))
@@ -241,6 +247,7 @@ func _process(delta: float) -> void:
 			if not duel.effects.is_empty() and duel.effects.back()!=newest:
 				for event in duel.effects:
 					if event.age==0.0: hit_pause=maxf(hit_pause,BattleArt.hit_stop(event.kind))
+			sound.listen(duel)
 		if duel.result != 0:
 			finish_duel(duel.result == 1)
 	elif mode=="heal" and not treatment_kind.is_empty():
@@ -249,6 +256,7 @@ func _process(delta: float) -> void:
 			if model.treat(treatment_kind):
 				save_game()
 				notify("Health restored. All injuries treated.")
+				sound.play("heal")
 			treatment_kind=""
 	elif mode=="result" and duel!=null:
 		result_elapsed+=delta
@@ -267,7 +275,9 @@ func advance_explorer(axis:Vector2,delta:float) -> void:
 	if world_moving:
 		var step=floori(walk_time*Woodland.STRIDES*2.0)
 		walk_time=Woodland.advance_gait(walk_time,distance)
-		if floori(walk_time*Woodland.STRIDES*2.0)!=step: dust.append({"at":hero-world_direction*6.0,"age":0.0})
+		if floori(walk_time*Woodland.STRIDES*2.0)!=step:
+			dust.append({"at":hero-world_direction*6.0,"age":0.0})
+			sound.step_on(world.surface(hero))
 	for i in range(dust.size()-1,-1,-1):
 		dust[i].age+=delta
 		if dust[i].age>=.5: dust.remove_at(i)
@@ -475,6 +485,7 @@ func collect_nearby() -> void:
 		if not model.looted.has(obj.id) and hero.distance_to(obj.at)<36.0:
 			var msg = model.collect(obj.id,obj.kind)
 			save_game()
+			sound.play("coins" if obj.kind=="coins" else "pickup")
 			notify(msg)
 			return
 
@@ -484,6 +495,9 @@ func _notification(what: int) -> void:
 		return
 	# Android may never send the release for a touch it interrupted.
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]: release_all()
+	if is_instance_valid(sound):
+		if what==NOTIFICATION_APPLICATION_PAUSED: sound.pause(true)
+		elif what==NOTIFICATION_APPLICATION_RESUMED: sound.pause(false)
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] and model.stage>0:
 		if mode=="fight" and duel!=null and round_kind!="Training":
 			model.hp=clampi(int(duel.hp),1,model.max_hp())
@@ -515,6 +529,7 @@ func interact_world() -> void:
 		"pickup":
 			var msg = model.collect(site.id,site.kind)
 			save_game()
+			sound.play("coins" if site.kind=="coins" else "pickup")
 			notify(msg)
 		"encounter":
 			if site.kind=="Ember Sentinel" and (not model.fire or model.mastery<10):
@@ -535,6 +550,7 @@ func finish_duel(won: bool) -> void:
 	release_all()
 	save_game()
 	mode = "result"
+	sound.play("victory" if won else "defeat",1.0,0.0)
 	result_elapsed = 0.0 if duel.hp<=0 or won else .75
 
 func objective() -> String:
@@ -571,6 +587,7 @@ func begin_new_journey() -> void:
 
 func change_setting(change: Callable) -> void:
 	change.call()
+	sound.apply(settings)
 	reset_joy()
 	if not settings.save(): notify("Could not save settings.")
 
@@ -608,6 +625,9 @@ func go_back() -> void:
 		"result","awakening","arena","mentor","lab","heal","terminal","inventory","guide","forge": dispatch("return")
 
 func dispatch(action: String) -> void:
+	if action in ["return","back_title","cancel_name"]: sound.play("back",1.0,0.0)
+	elif action in ["new_confirmed","continue","train"]: sound.play("confirm",1.0,0.0)
+	elif not action in ["strike","evade","command","retreat","interact","heal_core"]: sound.play("tap",1.0,.02)
 	match action:
 		"new":
 			if mode=="title" and model.stage>0:
@@ -621,6 +641,10 @@ func dispatch(action: String) -> void:
 			if mode=="title": mode="settings"
 		"back_title":
 			mode="title"
+		"music_smaller": change_setting(func(): settings.change_volume("music_volume",-1))
+		"music_bigger": change_setting(func(): settings.change_volume("music_volume",1))
+		"effects_smaller": change_setting(func(): settings.change_volume("effects_volume",-1))
+		"effects_bigger": change_setting(func(): settings.change_volume("effects_volume",1))
 		"stick_smaller": change_setting(func(): settings.change_size("stick_size",-1))
 		"stick_bigger": change_setting(func(): settings.change_size("stick_size",1))
 		"buttons_smaller": change_setting(func(): settings.change_size("button_size",-1))
@@ -696,6 +720,7 @@ func dispatch(action: String) -> void:
 			if mode=="lab" and model.awaken():
 				save_game()
 				mode = "awakening"
+				sound.play("awaken",1.0,0.0)
 		"calibrate":
 			if mode=="lab" and model.calibrate_legacy():
 				save_game()
@@ -703,10 +728,12 @@ func dispatch(action: String) -> void:
 		"breakthrough":
 			if mode=="lab" and model.breakthrough():
 				save_game()
+				sound.play("awaken",1.12,0.0)
 				notify("Fire mastery cap raised to %d. Keep practicing!" % model.fire_cap)
 		"blade","armour":
 			if mode=="forge" and model.upgrade_gear(action):
 				save_game()
+				sound.play("forge")
 				notify("Equipment upgraded.")
 		"standard","herb","charity":
 			if mode=="heal" and treatment_kind.is_empty() and model.can_treat(action):
@@ -745,6 +772,7 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	fight_zoom=1.0
 	hit_pause=0.0
 	mode = "fight"
+	sound.begin_duel()
 	release_all()
 
 func cycle_core() -> void:
@@ -761,6 +789,7 @@ func use_selected_core() -> void:
 	var old_hp: float=duel.hp
 	var old_saved_hp: int=model.hp
 	if not duel.use_core(selected_core): return
+	sound.play("heal")
 	if not save_game():
 		model.add_item(selected_core)
 		model.hp=old_saved_hp
@@ -891,24 +920,24 @@ func draw_settings() -> void:
 	var w=box.size.x-44
 	tx(Vector2(x,box.position.y+44),"Settings",30,GOLD)
 	button(Rect2(x+w-116,box.position.y+14,116,44),"Done","back_title",true)
-	var y=box.position.y+76
-	for row in [["Joystick size","stick",settings.stick_size],["Button size","buttons",settings.button_size]]:
-		tx(Vector2(x,y+33),row[0],21)
-		button(Rect2(x+w-204,y,56,50),"–",row[1]+"_smaller",false,row[2]>Settings.SIZES[0]+.01)
-		ct(Vector2(x+w-102,y+33),"%d%%" % roundi(row[2]*100),21,GOLD)
-		button(Rect2(x+w-56,y,56,50),"+",row[1]+"_bigger",false,row[2]<Settings.SIZES[-1]-.01)
-		y+=60
+	var y=box.position.y+70
+	for row in [["Music","music",settings.music_volume,0.0,1.0],["Sound effects","effects",settings.effects_volume,0.0,1.0],["Joystick size","stick",settings.stick_size,Settings.SIZES[0],Settings.SIZES[-1]],["Button size","buttons",settings.button_size,Settings.SIZES[0],Settings.SIZES[-1]]]:
+		tx(Vector2(x,y+30),row[0],21)
+		button(Rect2(x+w-204,y,56,45),"–",row[1]+"_smaller",false,row[2]>row[3]+.01)
+		ct(Vector2(x+w-102,y+30),"%d%%" % roundi(row[2]*100),21,GOLD)
+		button(Rect2(x+w-56,y,56,45),"+",row[1]+"_bigger",false,row[2]<row[4]-.01)
+		y+=52
 	for row in [["Left-handed layout","left_handed"],["Screen shake","shake"],["Show FPS","show_fps"]]:
-		tx(Vector2(x,y+33),row[0],21)
+		tx(Vector2(x,y+30),row[0],21)
 		var on:bool=settings.get(row[1])
-		button(Rect2(x+w-116,y,116,50),"On" if on else "Off",row[1],on)
-		y+=60
+		button(Rect2(x+w-116,y,116,45),"On" if on else "Off",row[1],on)
+		y+=52
 	Art.line(self,Vector2(x,y+4),Vector2(x+w,y+4),Color("#415b58"),1)
-	tx(Vector2(x,y+36),"Your journey",21,GOLD)
-	text_wrap(Vector2(x,y+64),"A save code moves your journey to another phone, or through a reinstall.",w,17,DIM,23)
-	button(Rect2(x,y+102,w*.5-6,54),"Copy save code","copy_code",false,model.stage>0)
-	button(Rect2(x+w*.5+6,y+102,w*.5-6,54),"Paste save code","load_code")
-	button(Rect2(x,y+166,w,54),"Return to previous journey" if previous_available else "No previous journey","swap_previous",false,previous_available)
+	tx(Vector2(x,y+32),"Your journey",21,GOLD)
+	text_wrap(Vector2(x,y+58),"A save code moves your journey to another phone, or through a reinstall.",w,17,DIM,23)
+	button(Rect2(x,y+98,w*.5-6,52),"Copy save code","copy_code",false,model.stage>0)
+	button(Rect2(x+w*.5+6,y+98,w*.5-6,52),"Paste save code","load_code")
+	button(Rect2(x,y+160,w,50),"Return to previous journey" if previous_available else "No previous journey","swap_previous",false,previous_available)
 
 func draw_naming() -> void:
 	backdrop(.40)

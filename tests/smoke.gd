@@ -4,6 +4,7 @@ const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const BattleArt = preload("res://scripts/battle_art.gd")
+const Sound = preload("res://scripts/sound.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
@@ -455,8 +456,10 @@ func run_tests() -> void:
 	check(g.joy_value==Vector2.ZERO,"Touch release stops movement")
 	await _check_touch(g)
 	_check_v1_safety(g)
+	_check_sound(g)
 	g.queue_free()
-	await process_frame
+	# The audio thread needs a moment to drop finished playbacks.
+	for i in range(12): await process_frame
 	print("SMOKE TEST COMPLETE: ",failures," failures")
 	quit(1 if failures else 0)
 
@@ -689,3 +692,41 @@ func _check_v1_safety(g) -> void:
 	preset.load("res://export_presets.cfg")
 	check(preset.get_value("preset.2.options","version/name")==ProjectSettings.get_setting("application/config/version"),"Title and Android package share one version")
 	g.mode="title"
+
+func _check_sound(g) -> void:
+	var s=g.sound
+	var loaded=true
+	for name in Sound.EFFECTS: loaded=loaded and s.streams[name]!=null and s.streams[name].get_length()>.03 and s.streams[name].get_length()<6.0
+	for name in Sound.LOOPS: loaded=loaded and s.loops[name].stream!=null and s.loops[name].stream.loop and s.loops[name].stream.get_length()>10.0
+	check(loaded,"Every sound loads and every song loops")
+	check(g.world.surface(Vector2(1333,850))=="wood" and g.world.surface(Vector2(1800,850))=="stone" and g.world.surface(Vector2(2050,1150))=="grass","Footsteps know bridge, path and grass")
+	for i in range(30): s.scene("hub",1250.0,.1)
+	var close:float=s.gains.river
+	for i in range(30): s.scene("hub",2700.0,.1)
+	check(close>.5 and s.gains.river==0.0 and s.song=="explore" and s.gains.explore==1.0,"River fades with distance while the song plays")
+	for i in range(30): s.scene("fight",0.0,.1)
+	check(s.gains.battle==1.0 and s.gains.explore==0.0 and s.gains.title==0.0,"Battle music replaces exploration music")
+	var duel=Duel.new(Progress.new(),"Thornback")
+	duel.player_x=600
+	duel.enemy_x=720
+	s.begin_duel()
+	duel.attack()
+	duel.step(.01)
+	s.listen(duel)
+	var swung:bool=s.last_played=="swing"
+	for i in range(20):
+		duel.step(.01)
+		s.listen(duel)
+	check(swung and s.last_played=="hit","A strike is heard as a swing, then a hit")
+	var before=[duel.hp,duel.enemy_hp,duel.stamina,duel.effects.size()]
+	duel.heavy=true
+	duel.warning=.5
+	s.listen(duel)
+	check(s.last_played=="roar" and before==[duel.hp,duel.enemy_hp,duel.stamina,duel.effects.size()],"Heavy attacks roar a warning; listening changes nothing")
+	var volume=Settings.new()
+	for i in range(20): volume.change_volume("music_volume",-1)
+	s.apply(volume)
+	var silent:bool=AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Effects"))
+	for i in range(20): volume.change_volume("music_volume",1)
+	s.apply(volume)
+	check(silent and volume.music_volume==1.0 and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")),"Volume sliders clamp, and zero is silent for that bus only")
