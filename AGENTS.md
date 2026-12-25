@@ -7,7 +7,7 @@
 4. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): current code architecture, saves, technical workflow.
 5. [docs/ROADMAP.md](docs/ROADMAP.md): prioritized work and acceptance criteria.
 
-This is an original offline 2D RPG in Godot 4.8/GDScript. The current baseline is a tiny prototype; planned features are not implemented unless code/tests prove that they are. Preserve agreed design, and label any proposed decisions clearly.
+This is an original offline 2D RPG in Godot 4.8/GDScript. The current baseline is v1.0.0, a complete Chapter One (Fire); planned features are not implemented unless code/tests prove that they are. Preserve agreed design, and label any proposed decisions clearly.
 
 ## Required gameplay invariants
 - Actual top-down continuous joystick/keyboard exploration; optional encounters and useful pickups.

@@ -31,9 +31,10 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v0.5.0: floating joystick, thumb-arc combat buttons with buffered taps, hold to retreat, walk-over pickups, tap-to-interact.
 - [x] v0.5.0 phone check: controls much better. Guard and Ember swapped on request.
 - [x] v0.6.0: painted pixel-art action icons and launcher icon, settings screen, new-journey confirmation with backup, save codes, Android Back handling, optional signed release build.
-- [ ] Owners: create the release signing key ([RELEASE.md](RELEASE.md)).
+- [x] Owners created the release signing key ([RELEASE.md](RELEASE.md)).
 - [x] v0.7.0: original synthesized sound effects, river and forest ambience, three songs, volume settings.
-- [ ] Listen on a phone speaker and headphones; tune levels and replace any sound that does not fit.
+- [x] v0.7.0 phone check: audio approved.
+- [x] v1.0.0: Chapter One release. Release signing configured.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.

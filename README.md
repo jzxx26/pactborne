@@ -5,7 +5,10 @@ An original, offline mobile action RPG in Godot 4. Landscape exploration, a bond
 ## Run
 Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a joystick that forms wherever your left thumb lands, items collected by walking over them, contextual interactions, and action buttons fanned around the right thumb (hold to retreat). Keyboard: WASD / arrows to move, E to interact, J to strike, K to command the beast, L to evade (hold left/right to choose roll direction), Space to guard (time it before the impact), C to switch healing core, H to consume it in field combat, I to open the terminal, F11 to toggle desktop fullscreen. 
 
-## Prototype loop
+## v1.0.0 — Chapter One
+The first release covers Brackenreach, the Wilds and the full Fire path: awakening, mastery to 100 and the Ember Sentinel. It includes sprite-rig animation, a pixel-art river and arched bridge, touch controls that form under your thumbs, an in-game field guide, settings, save backups and save codes, and original synthesized sound and music. The playable prologue, other affinities and further regions are planned, not included. Signing and publishing: [docs/RELEASE.md](docs/RELEASE.md).
+
+## Game loop
 Name your character (the field and Confirm stay at the top for landscape keyboard use), follow the opening story and name your beast when it hatches (returning players keep progress and supply any missing names). Explore the continuous Brackenreach and Wilds map, cross the bridge, practice at the arena, and visit Master Ivara. Approach visible creatures to challenge them, or avoid combat and search for pickups: twigs, herbs, coins and an occasional core. Your companion has zero combat abilities until Fire is awakened. Return to the lab to study cores and awaken Fire. Continue hunting to build mastery (100 maximum); face the Ember Sentinel once ready. Boss completion is separate from mastery, and future affinities are not yet playable. Infirmary restores health and injuries. The personal terminal tracks objectives, boss completion and mastery. Combat uses procedural articulated animations, dodge rolls, enemy windups and impact effects. Progress is stored on-device.
 
 ## v0.3.2 — Scenery contact shadows
@@ -33,7 +36,7 @@ v0.2.6 caches ground, shadow and low-vegetation geometry into visible mesh chunk
 The Actions workflow imports the game, runs a headless smoke test and produces Linux, Windows, and Android builds using Godot 4.8. Download the artifacts from a successful Actions run. On Fedora, unzip the Linux artifact, make the binary executable with `chmod +x Pactborne.x86_64`, then launch it with `./Pactborne.x86_64`. On Windows, unzip and launch Pactborne.exe. On Android, sideload the APK. Debug signing uses a cached development key (not for production); if the cache is reset, uninstall the previous APK before installing the next version, which will remove local saves. Production signing, store deployment, and final art/cinematics are separate milestones.
 
 ## Scope
-This is an early playable prototype, not the complete nine-element campaign. Woodland exploration art is newly implemented, while combat actors, menus, cutscenes and test content remain provisional. See the documents below for the actual design and development plan.
+This is Chapter One, not the complete nine-element campaign. See the [roadmap](docs/ROADMAP.md) for what comes next.
 
 ## Contributor / agent handoff
 
