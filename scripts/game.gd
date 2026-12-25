@@ -11,6 +11,7 @@ const Rig = preload("res://scripts/sprite_rig.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const FIGHT_LIFT = 46.0
+const Settings = preload("res://scripts/settings.gd")
 const GOLD = Color("#deb879")
 const TEXT = Color("#f0e8d5")
 const MINT = Color("#99c9b0")
@@ -25,6 +26,8 @@ const INTRO = [
 	["Two souls, one fate","The assessment returns F-rank and Null Affinity. Your companion is an ordinary, powerless snake, but the absence of a natural affinity leaves its potential unknown.","You establish a pact. Together, you will earn every power."]
 ]
 var model = Progress.new()
+var settings = Settings.new()
+var previous_available: bool = false
 var mode: String = "title"
 var dialogue_index: int = 0
 var elapsed: float = 0
@@ -71,7 +74,6 @@ var name_edit: LineEdit
 var name_error: String = ""
 var name_layout: Dictionary = {}
 var layout_size: Vector2 = Vector2.ZERO
-var show_fps: bool = OS.is_debug_build()
 var selected_core: String = "core_earth"
 var treatment_kind: String = ""
 var treatment_remaining: float = 0.0
@@ -195,7 +197,11 @@ func _ready() -> void:
 	flora_layer.hide()
 	create_name_editor()
 	update_layout()
+	settings.load_from()
+	# Back closes the current screen; only the title screen leaves the game.
+	get_tree().quit_on_go_back=false
 	model.load_save()
+	previous_available=Progress.has_previous()
 	if not model.location.is_empty():
 		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
 	companion_pos = hero + Vector2(-36,20)
@@ -291,7 +297,13 @@ func update_layout() -> void:
 		update_name_layout()
 
 func joy_center() -> Vector2:
-	return Touch.stick_rest(safe)
+	return Touch.stick_rest(safe,settings.stick_size,settings.left_handed)
+
+func stick_radius() -> float:
+	return Touch.STICK_RADIUS*settings.stick_size
+
+func thumb_spots() -> Dictionary:
+	return Touch.cluster(safe,settings.button_size,settings.left_handed)
 
 func _axis(positive: int, negative: int, positive2: int, negative2: int, p: String, n: String) -> float:
 	return float(int(Input.is_physical_key_pressed(positive) or Input.is_physical_key_pressed(positive2) or _held(p)) - int(Input.is_physical_key_pressed(negative) or Input.is_physical_key_pressed(negative2) or _held(n)))
@@ -335,23 +347,24 @@ func _input(event: InputEvent) -> void:
 			KEY_H:
 				if mode=="fight": dispatch("heal_core")
 			KEY_F3:
-				show_fps=not show_fps
+				dispatch("show_fps")
 			KEY_F11:
 				if not OS.has_feature("mobile"):
 					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 			KEY_ESCAPE:
 				if mode == "hub": dispatch("title")
+				elif mode in ["settings","confirm_new"]: dispatch("back_title")
 				elif mode in ["arena","lab","mentor","heal","terminal","inventory","forge","result"]: dispatch("return")
 
 func update_joy(pos: Vector2) -> void:
-	joy_knob = joy_base+(pos-joy_base).limit_length(Touch.STICK_RADIUS)
-	joy_value = Touch.stick_response(pos-joy_base)
+	joy_knob = joy_base+(pos-joy_base).limit_length(stick_radius())
+	joy_value = Touch.stick_response(pos-joy_base,settings.stick_size)
 
 func drag_joy(pos: Vector2) -> void:
 	# The base trails a thumb that slides away, so reversing is always quick.
 	var reach = pos-joy_base
-	if reach.length()>Touch.STICK_RADIUS*1.2:
-		joy_base = pos-reach.normalized()*Touch.STICK_RADIUS*1.2
+	if reach.length()>stick_radius()*1.2:
+		joy_base = pos-reach.normalized()*stick_radius()*1.2
 	update_joy(pos)
 
 func reset_joy() -> void:
@@ -364,7 +377,7 @@ func start_joy(pos: Vector2, index: int) -> void:
 	joy_start = pos
 	# On the ring it behaves like a fixed stick; elsewhere it forms under
 	# the thumb.
-	joy_base = joy_center() if pos.distance_to(joy_center())<=Touch.STICK_RADIUS else pos
+	joy_base = joy_center() if pos.distance_to(joy_center())<=stick_radius() else pos
 	update_joy(pos)
 
 func _release(index: int) -> void:
@@ -406,7 +419,7 @@ func _press_at(pos: Vector2, index: int) -> void:
 		elif h.action in ["strike","evade","command"]: combat_press(h.action)
 		elif h.enabled: dispatch(h.action)
 		return
-	if mode in ["hub","fight"] and joy_index == -99 and Touch.stick_zone(bounds).has_point(pos):
+	if mode in ["hub","fight"] and joy_index == -99 and Touch.stick_zone(bounds,settings.left_handed).has_point(pos):
 		start_joy(pos,index)
 	elif mode=="hub": tap_world(pos)
 
@@ -463,6 +476,9 @@ func collect_nearby() -> void:
 			return
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back()
+		return
 	# Android may never send the release for a touch it interrupted.
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]: release_all()
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] and model.stage>0:
@@ -534,19 +550,87 @@ func objective() -> String:
 	if model.mastery>=model.fire_cap: return "Research Fire breakthrough (%d Fire cores)." % model.breakthrough_cost()
 	return "Train Fire to mastery %d, then research a breakthrough." % model.fire_cap if model.fire_cap<100 else "Train Fire to mastery 100."
 
+func begin_new_journey() -> void:
+	model = Progress.new()
+	world = World.new()
+	hero = World.SPAWN
+	world_direction=Vector2.DOWN
+	world_moving=false
+	walk_time=0.0
+	player_face=1
+	companion_pos = hero+Vector2(-36,20)
+	name_for_resume=false
+	open_name("player")
+
+func change_setting(change: Callable) -> void:
+	change.call()
+	reset_joy()
+	if not settings.save(): notify("Could not save settings.")
+
+## Point the world at whichever journey was just loaded into `model`.
+func enter_journey() -> void:
+	world = World.new()
+	hero = World.SPAWN
+	if not model.location.is_empty():
+		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
+	companion_pos = hero+Vector2(-36,20)
+	settle_view()
+	previous_available = Progress.has_previous()
+
+func load_code(code: String) -> bool:
+	var journey = Progress.from_code(code)
+	if journey==null:
+		notify("No save code found. Copy the whole code first, then try again.")
+		return false
+	if not Progress.archive() or not journey.save():
+		notify("Could not store that journey. Nothing was changed.")
+		return false
+	model = journey
+	enter_journey()
+	notify("Loaded %s's journey." % model.display_player())
+	return true
+
+func go_back() -> void:
+	match mode:
+		"title":
+			get_tree().quit()
+		"settings","confirm_new": dispatch("back_title")
+		"hub": dispatch("title")
+		"fight": notify("Hold the retreat button to leave a fight.")
+		"name_player","name_beast": dispatch("cancel_name")
+		"result","awakening","arena","mentor","lab","heal","terminal","inventory","forge": dispatch("return")
+
 func dispatch(action: String) -> void:
 	match action:
 		"new":
-			model = Progress.new()
-			world = World.new()
-			hero = World.SPAWN
-			world_direction=Vector2.DOWN
-			world_moving=false
-			walk_time=0.0
-			player_face=1
-			companion_pos = hero+Vector2(-36,20)
-			name_for_resume=false
-			open_name("player")
+			if mode=="title" and model.stage>0:
+				mode="confirm_new"
+				queue_redraw()
+				return
+			begin_new_journey()
+		"new_confirmed":
+			if mode=="confirm_new": begin_new_journey()
+		"settings":
+			if mode=="title": mode="settings"
+		"back_title":
+			mode="title"
+		"stick_smaller": change_setting(func(): settings.change_size("stick_size",-1))
+		"stick_bigger": change_setting(func(): settings.change_size("stick_size",1))
+		"buttons_smaller": change_setting(func(): settings.change_size("button_size",-1))
+		"buttons_bigger": change_setting(func(): settings.change_size("button_size",1))
+		"left_handed","shake","show_fps": change_setting(func(): settings.toggle(action))
+		"copy_code":
+			if mode=="settings" and model.stage>0:
+				DisplayServer.clipboard_set(model.to_code())
+				notify("Save code copied. Paste it somewhere safe, like a note to yourself.")
+		"load_code":
+			if mode=="settings": load_code(DisplayServer.clipboard_get())
+		"swap_previous":
+			if mode=="settings":
+				if model.swap_previous():
+					enter_journey()
+					notify("Returned to %s's journey. The other one is kept." % model.display_player())
+				else: notify("Could not switch journeys. Nothing was changed.")
 		"continue":
 			if model.player_name.is_empty() or model.beast_name.is_empty():
 				name_for_resume=true
@@ -566,9 +650,12 @@ func dispatch(action: String) -> void:
 			if dialogue_index == 3 and model.beast_name.is_empty():
 				open_name("beast")
 			elif dialogue_index >= INTRO.size():
+				# The old journey stays on disk until this moment, then moves aside.
+				if not Progress.archive(): notify("Could not back up the previous journey.")
 				model.stage = 1
 				mode = "hub"
 				save_game()
+				previous_available = Progress.has_previous()
 		"return":
 			treatment_kind=""
 			mode = "terminal" if mode=="inventory" else ("lab" if mode=="forge" else "hub")
@@ -723,6 +810,8 @@ func _draw() -> void:
 	hits.clear()
 	match mode:
 		"title": draw_title()
+		"confirm_new": draw_confirm_new()
+		"settings": draw_settings()
 		"intro": draw_intro()
 		"name_player","name_beast": draw_naming()
 		"hub": draw_hub()
@@ -758,12 +847,59 @@ func draw_title() -> void:
 	tx(Vector2(62,246),"N I N E F O L D   A S C E N S I O N",21,GOLD)
 	Art.line(self,Vector2(62,278),Vector2(551,278),GOLD,1)
 	text_wrap(Vector2(62,327),"Every beast carries a secret. Every bond changes a fate.",488,27,TEXT,37)
+	if mode!="title": return
 	if model.stage > 0:
-		button(Rect2(62,430,385,68),"Continue journey","continue",true)
-		button(Rect2(62,510,385,58),"Begin new journey","new")
+		button(Rect2(62,418,385,68),"Continue journey","continue",true)
+		button(Rect2(62,498,385,56),"Begin new journey","new")
 	else:
-		button(Rect2(62,430,385,68),"Begin journey","new",true)
-	tx(Vector2(62,671),"DEVELOPMENT PROTOTYPE  /  0.5.0",16,DIM)
+		button(Rect2(62,418,385,68),"Begin journey","new",true)
+	button(Rect2(62,566,385,56),"Settings","settings")
+	Touch.draw_icon(self,"gear",Vector2(96,594),34)
+	tx(Vector2(62,671),"Chapter One   ·   v%s" % ProjectSettings.get_setting("application/config/version",""),16,DIM)
+
+func draw_confirm_new() -> void:
+	draw_title()
+	draw_rect(bounds,Color(.01,.03,.05,.72))
+	panel(Rect2(290,176,700,368),SURFACE,GOLD,14)
+	ct(Vector2(640,234),"Start a new journey?",34,GOLD)
+	var who="%s and %s   ·   Fire mastery %d   ·   %d victories" % [model.display_player(),model.display_beast(),model.mastery,model.victories]
+	ct(Vector2(640,276),who,fit_caption(who,640,20),TEXT)
+	text_wrap(Vector2(338,322),"Your current journey moves to a backup once the new one begins. You can return to it from Settings. Only one backup is kept"+(", and this replaces the older one." if previous_available else "."),604,21,DIM,30)
+	button(Rect2(330,452,300,64),"Keep playing","back_title",true)
+	button(Rect2(650,452,300,64),"Start new journey","new_confirmed")
+
+func draw_settings() -> void:
+	backdrop(.55)
+	# The real controls sit where they will be in play, as a live preview.
+	draw_joystick()
+	for spot in [["strike","sword","STRIKE"],["guard","shield","GUARD"],["evade","evade","EVADE"],["command","ember","EMBER"],["heal_core","heal","HEAL"]]:
+		var place=thumb_spots()[spot[0]]
+		Touch.round_button(self,place[0],place[1],spot[1],spot[2],spot[0]=="strike",true,false)
+	var box=Rect2(388,bounds.position.y+14,470,692)
+	if settings.left_handed: box.position.x=1280-box.end.x
+	panel(box,Color(.05,.10,.125,.97),Color("#60766d"),14)
+	var x=box.position.x+22
+	var w=box.size.x-44
+	tx(Vector2(x,box.position.y+44),"Settings",30,GOLD)
+	button(Rect2(x+w-116,box.position.y+14,116,44),"Done","back_title",true)
+	var y=box.position.y+76
+	for row in [["Joystick size","stick",settings.stick_size],["Button size","buttons",settings.button_size]]:
+		tx(Vector2(x,y+33),row[0],21)
+		button(Rect2(x+w-204,y,56,50),"–",row[1]+"_smaller",false,row[2]>Settings.SIZES[0]+.01)
+		ct(Vector2(x+w-102,y+33),"%d%%" % roundi(row[2]*100),21,GOLD)
+		button(Rect2(x+w-56,y,56,50),"+",row[1]+"_bigger",false,row[2]<Settings.SIZES[-1]-.01)
+		y+=60
+	for row in [["Left-handed layout","left_handed"],["Screen shake","shake"],["Show FPS","show_fps"]]:
+		tx(Vector2(x,y+33),row[0],21)
+		var on:bool=settings.get(row[1])
+		button(Rect2(x+w-116,y,116,50),"On" if on else "Off",row[1],on)
+		y+=60
+	Art.line(self,Vector2(x,y+4),Vector2(x+w,y+4),Color("#415b58"),1)
+	tx(Vector2(x,y+36),"Your journey",21,GOLD)
+	text_wrap(Vector2(x,y+64),"A save code moves your journey to another phone, or through a reinstall.",w,17,DIM,23)
+	button(Rect2(x,y+102,w*.5-6,54),"Copy save code","copy_code",false,model.stage>0)
+	button(Rect2(x+w*.5+6,y+102,w*.5-6,54),"Paste save code","load_code")
+	button(Rect2(x,y+166,w,54),"Return to previous journey" if previous_available else "No previous journey","swap_previous",false,previous_available)
 
 func draw_naming() -> void:
 	backdrop(.40)
@@ -831,13 +967,13 @@ func draw_intro() -> void:
 
 func draw_joystick() -> void:
 	var active = joy_index!=-99
-	Touch.stick(self,joy_base if active else joy_center(),joy_knob if active else joy_center(),active)
+	Touch.stick(self,joy_base if active else joy_center(),joy_knob if active else joy_center(),active,settings.stick_size)
 
 func key_hint(key: String) -> String:
 	return "" if OS.has_feature("mobile") else "  [%s]" % key
 
 func action_button(action: String, icon: String, label: String, primary: bool, enabled: bool, cooldown: float = 0.0) -> void:
-	var spot = Touch.cluster(safe)[action]
+	var spot = thumb_spots()[action]
 	var held = _held(action) or (queued_time>0.0 and queued_action==action)
 	Touch.round_button(self,spot[0],spot[1],icon,label,primary,enabled,held,cooldown)
 	hits.append({"rect":Rect2(),"center":spot[0],"radius":spot[1],"action":action,"enabled":enabled})
@@ -879,23 +1015,23 @@ func draw_hub() -> void:
 	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
 	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
 	draw_minimap()
-	if show_fps:
+	if settings.show_fps:
 		var fps=Engine.get_frames_per_second()
 		tx(Vector2(bounds.end.x-83,bounds.position.y+252),"%d FPS" % fps,15,MINT if fps>=50 else GOLD)
 	draw_joystick()
 	var item=near_site()
 	if not item.is_empty():
 		# One prompt above the action thumb; the middle of the view stays clear.
-		var spot=Touch.cluster(safe).interact
-		var kind={"pickup":["hand","Collect"],"encounter":["sword","Fight"]}.get(item.type,["door","Enter"])
+		var spot=thumb_spots().interact
+		var kind={"pickup":["pouch","Collect"],"encounter":["sword","Fight"]}.get(item.type,["door","Enter"])
 		var info:String=item.get("desc","Approach carefully." if item.type=="encounter" else "Inspect this find.")
 		var wide=clampf(maxf(ThemeDB.fallback_font.get_string_size(info,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,150.0)+36.0,190.0,390.0)
-		var card=Rect2(safe.end.x-wide,spot[0].y-spot[1]-88,wide,68)
+		var card=Rect2(safe.position.x if settings.left_handed else safe.end.x-wide,spot[0].y-spot[1]-88,wide,68)
 		panel(card,Color(.025,.07,.09,.88),Color("#8c9674"),10)
 		ct(Vector2(card.get_center().x,card.position.y+28),item.name+key_hint("E"),21,GOLD)
 		ct(Vector2(card.get_center().x,card.position.y+53),info,fit_caption(info,wide-24,17),DIM)
 		action_button("interact",kind[0],kind[1],true,true)
-	if model.training==0: ct(joy_center()+Vector2(0,Touch.STICK_RADIUS+34),"Drag anywhere on this side",17,TEXT)
+	if model.training==0: ct(joy_center()+Vector2(0,stick_radius()+34),"Drag anywhere on this side",17,TEXT)
 	if hero.x<1200 and not model.fire and model.count_item("core_ember")<2 and model.training>0:
 		panel(Rect2(bounds.position+Vector2(22,120),Vector2(237,37)),Color(.04,.08,.09,.8),Color("#657b68"),6)
 		tx(bounds.position+Vector2(35,145),"Wilds → cross the bridge",17,MINT)
@@ -1018,7 +1154,7 @@ func draw_awakening() -> void:
 
 func draw_battlefield() -> void:
 	# Stand the fighters above the thumbs.
-	var kick=BattleArt.shake(duel)-Vector2(0,FIGHT_LIFT)
+	var kick=(BattleArt.shake(duel) if settings.shake else Vector2.ZERO)-Vector2(0,FIGHT_LIFT)
 	# Zoom about the fighters: closer when they trade blows, wide at range.
 	# Scaling about a point inside the view always keeps the painting covered.
 	var pivot=Vector2((duel.visual_player_x()+duel.enemy_x)*.5,566)
@@ -1046,13 +1182,13 @@ func draw_fight_controls() -> void:
 	var free:bool=not duel.guard and duel.evade<=0
 	action_button("strike","sword","STRIKE",true,free and duel.stamina>=16,duel.attack_cd/.67)
 	action_button("guard","shield","GUARD",false,true)
-	action_button("evade","roll","EVADE",false,duel.stamina>=25 and duel.evade<=0,duel.evade/.38)
-	action_button("command","flame","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
+	action_button("evade","evade","EVADE",false,duel.stamina>=25 and duel.evade<=0,duel.evade/.38)
+	action_button("command","ember" if duel.fire else "lock","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
 	if round_kind!="Training":
-		var spot=Touch.cluster(safe).heal_core
+		var spot=thumb_spots().heal_core
 		action_button("heal_core","heal","%d left" % (duel.CORE_LIMIT-duel.core_uses),false,duel.can_use_core(selected_core),duel.core_cd/duel.CORE_COOLDOWN)
 		var caption="%s ×%d%s" % [Items.item_name(selected_core),model.count_item(selected_core),key_hint("C")]
-		button(Rect2(spot[0].x-spot[1]-206,spot[0].y-23,188,46),caption,"cycle_core",false,model.cores>0)
+		button(Rect2(spot[0].x+spot[1]+18 if settings.left_handed else spot[0].x-spot[1]-206,spot[0].y-23,188,46),caption,"cycle_core",false,model.cores>0)
 	var out=Rect2(safe.position.x+6,112,150,46)
 	button(out,"Hold: retreat","retreat")
 	if retreat_held>0.0: Art.bar(self,Rect2(out.position+Vector2(0,50),Vector2(out.size.x,9)),retreat_held/Touch.RETREAT_HOLD,RED)

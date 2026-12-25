@@ -3,6 +3,9 @@ extends RefCounted
 const Affinities = preload("res://scripts/affinities.gd")
 const Items = preload("res://scripts/items.gd")
 const SAVE_PATH = "user://pactborne_save_v1.json"
+# The journey replaced by "Begin new journey" or by a loaded save code.
+const PREVIOUS_PATH = "user://pactborne_save_previous.json"
+const CODE_PREFIX = "PACT1-"
 var stage: int = 0
 var player_name: String = ""
 var beast_name: String = ""
@@ -88,6 +91,46 @@ func snapshot() -> Dictionary:
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
 	return restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string(path)))
+
+## Copy the file, readable or not, before anything overwrites it.
+static func archive(path: String = SAVE_PATH, previous: String = PREVIOUS_PATH) -> bool:
+	if not FileAccess.file_exists(path): return true
+	return DirAccess.copy_absolute(ProjectSettings.globalize_path(path),ProjectSettings.globalize_path(previous))==OK
+
+static func has_previous(previous: String = PREVIOUS_PATH) -> bool:
+	var probe = new()
+	return probe.load_save(previous) and probe.stage>0
+
+## Exchange the two journeys, so returning to one never loses the other.
+func swap_previous(path: String = SAVE_PATH, previous: String = PREVIOUS_PATH) -> bool:
+	if not has_previous(previous): return false
+	var other = new()
+	other.load_save(previous)
+	if not archive(path,previous): return false
+	if not other.save(path):
+		# Put the backup back: the current journey is still intact at `path`.
+		other.save(previous)
+		return false
+	return load_save(path)
+
+## Portable text copy of a journey, for moving between installs.
+func to_code() -> String:
+	var packed = JSON.stringify(snapshot()).to_utf8_buffer()
+	return CODE_PREFIX+Marshalls.raw_to_base64(packed.compress(FileAccess.COMPRESSION_DEFLATE))+"-"+str(packed.size())
+
+static func from_code(code: String):
+	var text = code.strip_edges()
+	if not text.begins_with(CODE_PREFIX) or text.length()>60000: return null
+	var cut = text.rfind("-")
+	var size = text.substr(cut+1)
+	if cut<=CODE_PREFIX.length() or not size.is_valid_int() or int(size)<=0 or int(size)>200000: return null
+	var body = text.substr(CODE_PREFIX.length(),cut-CODE_PREFIX.length())
+	if RegEx.create_from_string("^[A-Za-z0-9+/]+={0,2}$").search(body)==null or body.length()%4!=0: return null
+	var raw = Marshalls.base64_to_raw(body).decompress(int(size),FileAccess.COMPRESSION_DEFLATE)
+	if raw.size()!=int(size): return null
+	var journey = new()
+	if not journey.restore_snapshot(JSON.parse_string(raw.get_string_from_utf8())) or journey.stage<=0: return null
+	return journey
 
 func restore_snapshot(data) -> bool:
 	if not data is Dictionary: return false

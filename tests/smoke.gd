@@ -4,6 +4,7 @@ const Duel = preload("res://scripts/duel.gd")
 const World = preload("res://scripts/world.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const BattleArt = preload("res://scripts/battle_art.gd")
+const Settings = preload("res://scripts/settings.gd")
 const Touch = preload("res://scripts/touch_controls.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 var failures: int = 0
@@ -362,6 +363,8 @@ func run_tests() -> void:
 	root.add_child(g)
 	await process_frame
 	g.set_process(false)
+	# A developer's own save must not change which screen opens.
+	g.model=Progress.new()
 	g.dispatch("new")
 	check(g.mode=="name_player" and g.name_edit.visible,"New journey opens player naming")
 	# Name entry stays above the Android IME even when the view does not
@@ -451,6 +454,7 @@ func run_tests() -> void:
 	g.reset_joy()
 	check(g.joy_value==Vector2.ZERO,"Touch release stops movement")
 	await _check_touch(g)
+	_check_v1_safety(g)
 	g.queue_free()
 	await process_frame
 	print("SMOKE TEST COMPLETE: ",failures," failures")
@@ -589,3 +593,82 @@ func _check_touch(g) -> void:
 	_touch(g,Vector2(g.safe.position.x+60,130),2,true)
 	g.advance_retreat(.6)
 	check(stayed and g.mode=="result","Retreat needs a deliberate hold")
+
+func _check_v1_safety(g) -> void:
+	# Never touch the developer's real save or settings here.
+	var now="user://smoke_now.json"
+	var before="user://smoke_previous.json"
+	for path in [now,before]: DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var first=Progress.new()
+	first.set_name("player","First")
+	first.stage=3
+	first.add_item("twig",4)
+	first.fire=true
+	check(Progress.archive(now,before) and not Progress.has_previous(before) and not first.swap_previous(now,before),"Nothing to archive or restore on a fresh install")
+	first.save(now)
+	Progress.archive(now,before)
+	var second=Progress.new()
+	second.set_name("player","Second")
+	second.stage=1
+	second.save(now)
+	check(Progress.has_previous(before) and second.swap_previous(now,before) and second.player_name=="First" and second.count_item("twig")==4,"A replaced journey can be restored")
+	check(second.swap_previous(now,before) and second.player_name=="Second","Restoring keeps the other journey too")
+	var copy=Progress.from_code("  "+first.to_code()+"\n")
+	check(copy!=null and copy.snapshot()==first.snapshot(),"Save code carries a whole journey")
+	var code:String=first.to_code()
+	var refused=true
+	for bad in ["","hello","PACT1-","PACT1--5","PACT1-AAAA-99999999999",code.left(code.length()/2),code.replace("PACT1","PACT9"),Progress.new().to_code()]:
+		refused=refused and Progress.from_code(bad)==null
+	check(refused,"Damaged, foreign and empty save codes are refused")
+	for path in [now,before]: DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+	var prefs="user://smoke_settings.json"
+	var a=Settings.new()
+	a.change_size("stick_size",1)
+	for i in range(9): a.change_size("button_size",-1)
+	a.toggle("left_handed")
+	a.save(prefs)
+	var b=Settings.new()
+	b.load_from(prefs)
+	check(is_equal_approx(b.stick_size,1.1) and is_equal_approx(b.button_size,.8) and b.left_handed and b.shake,"Settings persist and stay within limits")
+	var file=FileAccess.open(prefs,FileAccess.WRITE)
+	file.store_string('{"stick_size":900,"button_size":"big","shake":"no"}')
+	file.close()
+	var c=Settings.new()
+	c.load_from(prefs)
+	check(is_equal_approx(c.stick_size,1.2) and is_equal_approx(c.button_size,1.0) and c.shake,"Broken settings fall back safely")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(prefs))
+
+	var fits=true
+	for size in [Vector2(1280,720),Vector2(1600,720),Vector2(1280,960)]:
+		var view=Rect2((Vector2(1280,720)-size)*.5,size)
+		var safe=Touch.safe_rect(view,Vector2.ZERO,Rect2())
+		for scale in Settings.SIZES:
+			for left in [false,true]:
+				fits=fits and view.encloses(Rect2(Touch.stick_rest(safe,scale,left),Vector2.ZERO).grow(Touch.STICK_RADIUS*scale)) and Touch.stick_zone(view,left).has_point(Touch.stick_rest(safe,scale,left))
+				var spots=Touch.cluster(safe,scale,left)
+				for name in spots:
+					var area=Rect2(spots[name][0],Vector2.ZERO).grow(spots[name][1])
+					fits=fits and view.encloses(area) and area.position.y>view.position.y+100 and not Touch.stick_zone(view,left).intersects(area)
+	check(fits,"Every control size and both hands fit every aspect ratio")
+
+	g.release_all()
+	g.model=Progress.new()
+	g.model.set_name("player","Keeper")
+	g.model.stage=3
+	g.mode="title"
+	g.dispatch("new")
+	check(g.mode=="confirm_new" and g.model.player_name=="Keeper","New journey asks before leaving an existing one")
+	g.go_back()
+	check(g.mode=="title" and g.model.stage==3,"Backing out keeps the journey")
+	g.dispatch("settings")
+	var opened=g.mode=="settings"
+	g.go_back()
+	check(opened and g.mode=="title","Settings open from the title and Back closes them")
+	g.start_duel("Training")
+	g.go_back()
+	check(g.mode=="fight" and not g.get_tree().quit_on_go_back,"Android Back cannot quit or abandon a fight")
+	var preset=ConfigFile.new()
+	preset.load("res://export_presets.cfg")
+	check(preset.get_value("preset.2.options","version/name")==ProjectSettings.get_setting("application/config/version"),"Title and Android package share one version")
+	g.mode="title"

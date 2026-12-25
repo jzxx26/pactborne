@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `0.5.0`, version code 14 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `0.6.0`, version code 15 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -75,7 +75,7 @@ One programmer owns domain/economy or combat changes while another handles conte
 
 ### Woodland render budget (v0.3.2)
 The compatibility renderer draws cached 640-world-unit chunks of textured quads from the existing terrain, shadow and prop atlases. `woodland_batches.gd` builds ArrayMesh surfaces once per World initialization, retaining all vertex-alpha blending; only mesh chunks whose AABB overlaps the visible viewport are submitted during exploration. Depth-sensitive actors and tall scenery remain drawn in sorted order, while shadows, terrain and low undergrowth are immutable batches. The v0.3.1 base material uses one world-space shader behind the world canvas (two blended atlas samples, animated river sampling only near water). The path overlay has 2,110 quads in 10 meshes (6 visible in the wide crossing test). The shader, bridge, river collision bounds and path mask use the existing world coordinates. Scenery uses two short, low-alpha batched masks beneath each actual sprite base (ellipses for natural props, rounded rectangles for foundations), generated once from a small procedural mask atlas. v0.3.2 removes the projected silhouette layer and narrows the actor canopy tint region; the hero/companion contact shadows are unchanged. All visible depth-sensitive entities, including both companions, are sorted together by feet position. This is a geometry submission count, not a mobile FPS benchmark. Keep input, collision and saved coordinate systems unchanged.
-Walking follows real movement distance with 12 pose changes/second at full speed, stable anatomical anchor and diagonal facing hysteresis; long frame deltas are substepped for collision safety. Mobile targets 60 FPS. The debug APK shows FPS below the minimap (F3 toggles on desktop). Verify the actual GPU rendering and frame pacing on the phone before extending the region.
+Walking follows real movement distance with 12 pose changes/second at full speed, stable anatomical anchor and diagonal facing hysteresis; long frame deltas are substepped for collision safety. Mobile targets 60 FPS. FPS below the minimap is a Settings option (F3 on desktop). Verify the actual GPU rendering and frame pacing on the phone before extending the region.
 
 ### Sprite rigs and presentation (v0.4.0)
 - `sprite_rig.gd` draws jointed (hero) and mesh-deformed (creatures, companions, cape) sprites. Poses are dictionaries built by pure functions such as `walk_pose()`; add a move by writing a new pose, not new art. Side-view feet are planted automatically from leg geometry.
@@ -95,3 +95,10 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - The stick forms under any touch in `stick_zone()` (left 44%, below the HUD) and trails a thumb that slides past its edge. Touches on the resting ring act on it directly.
 - `combat_press()` buffers a tap for 0.24 s when an action is not ready. The duel still validates every action, so buffering never bypasses stamina, cooldown or affinity rules.
 - Losing app focus calls `release_all()`, because Android can drop the release of an interrupted touch.
+
+### Settings, save safety and icons (v0.6.0)
+- `settings.gd` stores device preferences in their own file, separate from the campaign save. The settings screen draws the live controls as a preview.
+- Beginning a new journey asks first. The old save is copied to `pactborne_save_previous.json` when the new one is first written; `swap_previous()` exchanges the two. Only one backup is kept.
+- Save codes (`to_code()`/`from_code()`) are compressed snapshots passed through the same validation as a save file. They are not tamper-proof.
+- Android Back closes the current screen, and quits only from the title.
+- `tools/build_ui_icons.py` and `tools/build_app_icon.py` regenerate `assets/ui/`. See [RELEASE.md](RELEASE.md) for signing.
