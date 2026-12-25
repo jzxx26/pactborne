@@ -43,7 +43,40 @@ func skilled_fight(p, kind: String):
 		d.step(.045)
 	return d
 
+func test_tempo() -> void:
+	var p=Progress.new();p.mastery=20
+	for kind in Duel.TUNING:
+		var t=Duel.TUNING[kind]
+		check(minf(t.light,minf(t.heavy,t.chain))>=.38 and (t.lunge==0 or t.lunge>=.5),kind+" leaves time to react to every attack")
+	var order=[Duel.TUNING["Training"],Duel.TUNING["Thornback"],Duel.TUNING["Cinderback"],Duel.TUNING["Ember Sentinel"]]
+	var rising=true
+	for i in range(3): rising=rising and order[i+1].light<order[i].light and order[i+1].hp>order[i].hp and order[i+1].damage>order[i].damage
+	check(rising,"Opponents get faster, tougher and stronger in order")
+	var d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=590
+	d._wind_up("combo");d.warning=.01
+	d.guard=true;d.stamina=5.0;d.step(.02)
+	check(d.hp==d.max_hp and d.stamina>5 and d.warning>0 and not d.heavy,"A perfect guard needs no stamina and a combo follows up lightly")
+	d.guard=false;d.warning=.01;d.step(.02)
+	check(d.hp<d.max_hp and d.recovering>0 and d.chain==0,"A combo ends in an opening")
+	d=Duel.new(p,"Cinderback");d.player_x=300;d.enemy_x=650;d.timer=-.44;d.step(.02)
+	check(d.lunging and d.warning>0,"Staying at range invites a lunge")
+	while d.warning>0: d.step(1.0/60)
+	check(d.hp<d.max_hp,"An unanswered lunge connects")
+	d=Duel.new(p,"Ember Sentinel");d.enemy_hp=d.enemy_max*.5;d.step(.01)
+	check(d.enraged and d.roar>0 and d.warning==0,"The Sentinel ignites at half health")
+	var before=d.tune.light
+	var attacked=false
+	d.player_x=d.enemy_x-200
+	for i in range(240):
+		d.step(1.0/60)
+		attacked=attacked or d.warning>0
+	check(before<Duel.TUNING["Ember Sentinel"].light and d.roar==0 and attacked,"The second phase is faster and happens once")
+	check(not Duel.new(p,"Ember Sentinel").enraged and Duel.TUNING["Ember Sentinel"].hp==420,"Phase two never leaks into the next fight")
+	var strong=Progress.new();strong.mastery=100
+	check(Duel.new(strong,"Thornback").enemy_max>Duel.new(p,"Thornback").enemy_max and Duel.new(strong,"Training").enemy_max==105,"The Wilds scale with Fire; practice does not")
+
 func run_tests() -> void:
+	test_tempo()
 	var p=Progress.new()
 	check(not p.can_awaken(),"Awakening starts locked")
 	var old_save=Progress.new()

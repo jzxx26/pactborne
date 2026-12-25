@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `1.1.0`, version code 18 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.2.0`, version code 19 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -109,6 +109,9 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - `sound.gd` owns playback: a 12-voice effects pool, cross-faded loops chosen by `SCENES`, and `listen(duel)`, which reads combat changes without altering them. Add a screen to `SCENES` or it defaults to the exploration song.
 - River volume follows the hero's distance to it. Footsteps use `world.surface()`.
 - Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.
+
+### Combat tempo (v1.2.0)
+`TUNING` in `scripts/duel.gd` holds every opponent's health, wind-ups, pauses, damage and attack pattern; `ENRAGED` overrides it for the Sentinel's second phase at half health. Patterns use `light`, `heavy`, `combo` (two hits) and `triple`. A `lunge` replaces the pattern when the player stays out of reach. Combo follow-ups are always light and guardable. A perfect guard restores 12 stamina; a late block costs 18. Field opponents gain up to 60% health and 25% damage with Fire mastery; training does not scale. Draw wind-ups from `warning_total`, never a fixed duration. Keep every wind-up above .38 s: the tests enforce it.
 
 ### Keyboard and mouse (v1.1.0)
 - `bindings.gd` maps physical keys and mouse buttons (stored negative) to actions. Read input through `_held(action)` or `press_control(code)`; do not test key constants elsewhere.

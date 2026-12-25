@@ -1235,7 +1235,7 @@ func draw_facility() -> void:
 			tx(Vector2(74,434),"RAISING FIRE MASTERY",17,GOLD)
 			text_wrap(Vector2(74,464),"Hit with Ember in a fight you win: +3 per hit in the Wilds, +2 in training. Mastery stops at each cap (20, 40, 60, 80). Raise it at the Research lab for 1, 2, 3, then 4 Fire cores.",704,19,TEXT,27)
 			tx(Vector2(74,566),"IN A FIGHT",17,GOLD)
-			text_wrap(Vector2(74,596),"Guard just before a normal hit. Evade heavy attacks, which break guards. Heal with Earth cores and save Fire cores: tap the core name beside the heal button to switch.",704,19,TEXT,27)
+			text_wrap(Vector2(74,596),"Tap Guard just before each hit; perfect timing restores stamina. Tap again for each combo hit. Evade heavy attacks. Heal with Earth cores and save Fire: tap the core name to switch.",704,19,TEXT,27)
 		"inventory":
 			heading("BRACKENREACH / PERSONAL","Satchel","Resources and materials")
 			tx(Vector2(74,171),"Cores",32)
@@ -1358,11 +1358,13 @@ func draw_fight() -> void:
 	Art.bar(self,Rect2(28,66,415,19),duel.hp/duel.max_hp,MINT)
 	Art.bar(self,Rect2(28,91,415,8),duel.stamina/100.0,Color("#d2b86d"))
 	if duel.warning>0:
-		Art.bar(self,Rect2(520,178,240,8),duel.warning/(1.04 if duel.heavy else (.63 if round_kind=="Ember Sentinel" else .82)),RED if duel.heavy else GOLD)
+		Art.bar(self,Rect2(520,178,240,8),duel.warning/duel.warning_total,RED if duel.heavy else GOLD)
 	ct(Vector2(640,37),round_kind.to_upper(),25)
 	ct(Vector2(640,67),"FIELD COMBAT" if round_kind!="Training" else "PRACTICE",15,DIM)
 	tx(Vector2(841,55),"Opponent  %d / %d" % [maxi(0,int(duel.enemy_hp)),int(duel.enemy_max)],22)
 	Art.bar(self,Rect2(841,66,411,19),duel.enemy_hp/duel.enemy_max,RED)
+	# The notch marks where the Sentinel's second phase begins.
+	if round_kind=="Ember Sentinel": draw_line(Vector2(1046,62),Vector2(1046,89),GOLD,3)
 	if duel.notice_time > 0:
 		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)

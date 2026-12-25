@@ -37,7 +37,9 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.0.0: Chapter One release. Release signing configured.
 - [x] v1.0.0 PC playtest (friend, no help given): finished Chapter One in about 15 minutes; could not tell how to attack; found the boss easy.
 - [x] v1.1.0: PC keys shown on screen, right click to strike, Q for Ember, rebindable controls.
-- [ ] Balance: review Ember Sentinel difficulty and Chapter One length.
+- [x] v1.2.0: faster and tougher opponents with combos and lunges, Sentinel second phase, Fire-scaled Wilds. Tuned with simulated players.
+- [ ] Playtest v1.2.0 difficulty on phone and PC with real players.
+- [ ] Chapter One length: extend it with the playable story (B1, B2) rather than more grinding.
 
 ## Milestone A — make existing loot and battles meaningful
 A1–A3 have an initial playable implementation; see README for current provisional values. Retest balance and physical devices. Full strain across consecutive bosses, trading, rare materials and other affinities remain future work.

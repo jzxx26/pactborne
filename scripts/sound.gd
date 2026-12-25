@@ -122,7 +122,7 @@ func listen(duel) -> void:
 	if duel.cast>_cast:
 		play("fire_cast")
 		if duel.cast_hit: play("fire_hit",1.0,.04)
-	if duel.warning>0 and _warning<=0:
+	if duel.warning>_warning:
 		if wooden: play("creak",.8 if duel.heavy else 1.0)
 		elif duel.heavy: play("roar",.80 if boss else 1.0)
 		else: play("growl",.72 if boss else 1.0)
@@ -133,6 +133,9 @@ func listen(duel) -> void:
 	for event in duel.effects:
 		if event.age!=0.0: continue
 		match event.kind:
+			"ignite":
+				play("roar",.62)
+				play("fire_hit",.7)
 			"strike": play("wood_hit" if wooden else "hit")
 			"counter": play("counter")
 			"hurt": play("hurt")

@@ -157,9 +157,15 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
 	var prep=0.0
 	var offset=Vector2.ZERO
-	if d.warning>0:
-		var duration:float=1.04 if d.heavy else (.63 if boss else .82)
-		prep=smoothstep(0.0,1.0,1-d.warning/duration)
+	if d.roar>0:
+		# Ignition: rears up, shakes and bellows before the second phase.
+		var swell=sin(clampf(1.0-d.roar,0,1)*PI)
+		pose.tilt=-.30*swell
+		pose.head=-.34*swell
+		pose.lift=[30.0*swell,24.0*swell,0.0,0.0]
+		offset=Vector2(sin(t*52.0)*3.0*swell,0)
+	elif d.warning>0 and d.enemy_impact<.16:
+		prep=smoothstep(0.0,1.0,1-d.warning/d.warning_total)
 		if d.heavy:
 			# Rear up: unmistakably different from the light head-butt.
 			pose.tilt=-.34*prep
@@ -172,6 +178,14 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 			pose.surge=-15*prep
 			pose.head=.30*prep
 			offset=Vector2(-10*face,0)*prep
+		if d.lunging:
+			# Coils low and long, then springs during the leap itself.
+			pose.crouch=26*prep
+			pose.surge=-26*prep
+			if d.warning<d.LUNGE_TIME:
+				pose.surge=34.0
+				pose.crouch=0.0
+				offset.y=-34*sin(d.warning/d.LUNGE_TIME*PI)
 		var tremble=sin(t*46.0)*1.6*prep*prep
 		offset.x+=tremble
 	elif d.enemy_impact>0:
@@ -206,6 +220,11 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		var glow=Color("#ffb05a") if d.kind!="Thornback" else Color("#c9f07a")
 		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
 		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
+	if d.enraged and d.result!=1:
+		glow(c,p+Vector2(0,-70),330+18*sin(t*7.0),Color(1,.34,.08,.30))
+		for i in range(18):
+			var v=fposmod(t*.9+i*.173,1.0)
+			glow(c,p+Vector2(sin(i*4.7)*96+sin(t*5+i)*6,-6-v*150),34*(1-v)+8,Color(1,.42+.25*(1-v),.10,(1-v)*.55))
 	if boss and d.result!=1:
 		for i in range(12):
 			var u=fposmod(t*.42+i*.137,1.0)
@@ -251,20 +270,19 @@ static func shake(d) -> Vector2:
 	var power=0.0
 	for event in d.effects:
 		if event.age>.26: continue
-		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0}.get(event.kind,0.0)
+		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0,"ignite":16.0}.get(event.kind,0.0)
 		power=maxf(power,strength*pow(1.0-event.age/.26,2.0))
 	var wobble:float=d.effects[-1].age*95.0 if not d.effects.is_empty() else 0.0
 	return Vector2(sin(wobble),cos(wobble*1.37)*.6)*power
 
 ## Seconds to freeze the presentation and simulation together on contact.
 static func hit_stop(kind_id:String) -> float:
-	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03}.get(kind_id,0.0)
+	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10}.get(kind_id,0.0)
 
 static func warning_ground(c:CanvasItem,d) -> void:
 	if d.warning<=0 or d.result!=0:return
-	var reach:float=225 if d.heavy else 165
-	var duration:float=1.04 if d.heavy else (.63 if d.kind=="Ember Sentinel" else .82)
-	var ratio:float=1-clampf(d.warning/duration,0,1)
+	var reach:float=d.reach()
+	var ratio:float=1-clampf(d.warning/d.warning_total,0,1)
 	var col=Color(1,.30,.18,.85) if d.heavy else Color(.98,.69,.28,.82)
 	var floor_y:float=555
 	var start_x:float=maxf(85,d.enemy_x-reach)
@@ -306,6 +324,11 @@ static func effects(c:CanvasItem,d) -> void:
 						var side=-1.0 if i%2 else 1.0
 						var v=Vector2(event.face*70+side*(18+i*9)*(.4+age*4.0),-sin(age/.28*PI)*(10+i*5%31))
 						glow(c,Vector2(x,550)+v,26+age*50,Color(.72,.62,.48,.50*fade))
+			continue
+		if kind=="ignite":
+			var wave=smoothstep(0.0,.82,age)
+			glow(c,Vector2(x,440),260+wave*520,Color(1,.45,.12,.55*a))
+			for i in range(3): c.draw_arc(Vector2(x,440),40+wave*(330+i*46),0,TAU,64,Color(1,.62,.25,a*[.8,.4,.2][i]),[5.0,3.0,2.0][i],true)
 			continue
 		if kind=="dodge":
 			for i in range(7):

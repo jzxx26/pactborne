@@ -1,6 +1,32 @@
 extends RefCounted
 ## Timing-based side-view combat. Nox has absolutely no combat abilities until
 ## awakening Fire. Guard, evade, stamina and attack recovery are independent.
+# Per-opponent tempo. Wind-ups stay above human reaction time (~.25 s), so
+# every attack can be answered; what changes is how little time is wasted.
+const TUNING = {
+	"Training":{"hp":105.0,"light":.80,"heavy":1.04,"gap":1.35,"rest":.63,"heavy_rest":.95,"speed":170.0,"damage":12.0,"chain":.50,"lunge":0.0,
+		"pattern":["light","light","heavy"]},
+	"Thornback":{"hp":200.0,"light":.64,"heavy":.90,"gap":1.0,"rest":.56,"heavy_rest":.88,"speed":200.0,"damage":20.0,"chain":.44,"lunge":.72,
+		"pattern":["light","light","heavy","combo","light","heavy"]},
+	"Cinderback":{"hp":230.0,"light":.58,"heavy":.84,"gap":.88,"rest":.54,"heavy_rest":.84,"speed":220.0,"damage":21.0,"chain":.42,"lunge":.66,
+		"pattern":["light","combo","heavy","light","combo","heavy"]},
+	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
+		"pattern":["light","combo","heavy","light","heavy","combo"]}
+}
+# Below half health the Sentinel ignites: faster, and it chains three hits.
+const ENRAGED = {"light":.49,"heavy":.77,"gap":.60,"pattern":["combo","heavy","triple","light","heavy","triple"]}
+const PERFECT = .33
+const LIGHT_REACH = 165.0
+const HEAVY_REACH = 225.0
+const LUNGE_TIME = .17
+const LUNGE_SPEED = 1500.0
+var tune: Dictionary
+var warning_total: float = 1.0
+var chain: int = 0
+var lunging: bool = false
+var enraged: bool = false
+var roar: float = 0.0
+var power: float = 1.0
 var kind: String
 var beast_name: String
 var hp: float
@@ -87,7 +113,11 @@ func _init(p, opponent: String) -> void:
 	beast_name=p.display_beast()
 	max_hp = p.max_hp() if kind != "Training" else 100.0
 	hp = p.hp if kind != "Training" else 100.0
-	enemy_max = 105.0 if kind == "Training" else (290.0 if kind == "Ember Sentinel" else 145.0)
+	tune = TUNING.get(kind,TUNING["Thornback"]).duplicate()
+	# The Wilds keep pace with Fire, so mastery adds options, not autopilot.
+	var growth = float(p.mastery) if kind!="Training" else 0.0
+	enemy_max = roundf(tune.hp*(1.0+growth*.006))
+	power = 1.0+growth*.0025
 	enemy_hp = enemy_max
 	fire = p.fire
 	mastery = p.mastery
@@ -194,10 +224,38 @@ func command() -> void:
 		notice="Companion out of range."
 	notice_time=1.6
 
+func reach() -> float:
+	return HEAVY_REACH if heavy else LIGHT_REACH
+
+func _wind_up(style: String) -> void:
+	heavy = style=="heavy"
+	lunging = style=="lunge"
+	chain = {"combo":1,"triple":2}.get(style,0)
+	warning_total = tune[{"heavy":"heavy","lunge":"lunge"}.get(style,"light")]
+	warning = warning_total
+	notice = "HEAVY ATTACK · EVADE!" if heavy else ("Lunge · guard or evade" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
+	notice_time = warning
+
+func _ignite() -> void:
+	enraged = true
+	tune.merge(ENRAGED,true)
+	attack_count = 0
+	warning = 0.0
+	chain = 0
+	heavy = false
+	lunging = false
+	recovering = 0.0
+	roar = 1.0
+	timer = .35
+	_effect("ignite",enemy_x,0.0,-direction())
+	notice = "The Sentinel ignites!"
+	notice_time = 1.8
+
 func _land_strike() -> void:
 	if absf(player_x-enemy_x)<=153:
 		var damage=13.0+blade*3
 		if recovering>0: damage*=1.65
+		elif roar>0: damage*=.35
 		elif kind in ["Thornback","Cinderback"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
@@ -235,23 +293,32 @@ func step(delta: float) -> void:
 		hp=0
 		result=-1
 		return
-	if warning>0:
+	if kind=="Ember Sentinel" and not enraged and enemy_hp<=enemy_max*.5: _ignite()
+	if roar>0:
+		roar=maxf(0,roar-delta)
+		# A burst of heat shoves the player out of reach before phase two.
+		if roar>.62 and evade<=0: player_x=clampf(player_x-direction()*430.0*delta,85.0,1195.0)
+	elif warning>0:
 		warning-=delta
+		if lunging and warning<LUNGE_TIME:
+			var landing=player_x-direction()*92.0
+			if absf(player_x-enemy_x)>92.0: enemy_x=move_toward(enemy_x,landing,LUNGE_SPEED*delta)
+			enemy_moving=true
 		if warning<=0:
 			enemy_impact=.32
 			impact_heavy=heavy
 			impact_face=-direction()
 			_effect("enemy_swing",enemy_x,0.0,impact_face)
-			var reach=225.0 if heavy else 165.0
-			if absf(player_x-enemy_x)<reach and evade<=0:
-				var damage=27.0 if kind=="Ember Sentinel" else (12.0 if kind=="Training" else 22.0)
+			if absf(player_x-enemy_x)<reach() and evade<=0:
+				var damage:float=tune.damage*power
 				if heavy:
 					damage*=1.38
 					notice="Guard break! Evade heavy attacks."
-				elif guard and stamina>=18:
-					stamina-=18
-					if guard_time<=.33:
+				elif guard and (stamina>=18 or guard_time<=PERFECT):
+					if guard_time<=PERFECT:
+						# Good timing pays for itself, so defence can go on forever.
 						damage=0
+						stamina=minf(100,stamina+12)
 						_effect("perfect_guard",player_x,0.0,direction())
 						notice="Perfect guard!"
 						if counter:
@@ -260,6 +327,7 @@ func step(delta: float) -> void:
 							enemy_flash=.2
 							notice="Perfect counter!"
 					else:
+						stamina-=18
 						damage*=.40
 						_effect("block",player_x,0.0,direction())
 						notice="Blocked · time your guard later."
@@ -274,20 +342,27 @@ func step(delta: float) -> void:
 				_effect("miss",player_x,0.0,direction())
 				notice="Dodged! Punish the opening."
 				notice_time=1.0
-			recovering=.95 if heavy else .63
-			timer=1.15 if kind=="Ember Sentinel" else 1.45
-			heavy=false
+			if chain>0:
+				# Follow-ups come fast but always as light, guardable hits.
+				chain-=1
+				warning_total=tune.chain
+				warning=warning_total
+			else:
+				recovering=tune.heavy_rest if heavy else tune.rest
+				timer=tune.gap
+				heavy=false
+				lunging=false
 	else:
 		timer-=delta
 		var dist=absf(player_x-enemy_x)
 		if dist>125 and recovering<=0:
-			enemy_x=move_toward(enemy_x,player_x,delta*(210 if kind=="Ember Sentinel" else 170))
+			enemy_x=move_toward(enemy_x,player_x,delta*tune.speed)
 		if timer<=0 and dist<200:
+			_wind_up(tune.pattern[attack_count%tune.pattern.size()])
 			attack_count+=1
-			heavy=attack_count%3==0
-			warning=1.04 if heavy else (.63 if kind=="Ember Sentinel" else .82)
-			notice="HEAVY ATTACK · EVADE!" if heavy else "Incoming attack · guard or evade"
-			notice_time=warning
+		elif timer<=-.45 and dist<430 and recovering<=0 and tune.lunge>0:
+			# Keeping away and casting is safe only for a moment.
+			_wind_up("lunge")
 
 	enemy_moving=absf(enemy_x-previous_enemy_x)>.05
 	enemy_stride+=absf(enemy_x-previous_enemy_x)/22.0
