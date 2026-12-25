@@ -40,6 +40,9 @@ var talk_line: int = 0
 var talk_age: float = 0.0
 var after_result: String = ""
 var elder_alert: float = 0.0
+# Seconds into the awakening: the cores gather, then Fire takes hold.
+var awaken_age: float = 0.0
+const AWAKEN_FLASH = 2.6
 var dusk: float = 0.0
 # Someone who has finished the rescue before may take the short version.
 var replaying: bool = false
@@ -249,6 +252,12 @@ func _process(delta: float) -> void:
 		advance_explorer(axis,delta)
 		collect_nearby()
 		advance_elder(delta)
+	elif mode == "awakening":
+		var before = awaken_age
+		awaken_age += delta
+		if before<AWAKEN_FLASH and awaken_age>=AWAKEN_FLASH:
+			sound.play("awaken",1.0,0.0)
+			sound.play("fire_cast",.8,0.0)
 	elif mode == "talk":
 		world.step(delta)
 		talk_age += delta
@@ -393,6 +402,22 @@ func finish_talk() -> void:
 			model.complete("heal")
 			save_game()
 			resume_hatching()
+			return
+		"theory":
+			mode = "lab"
+			return
+		"trial":
+			# The cores are spent only once the scene has been seen through.
+			mode = "lab"
+			if model.awaken():
+				save_game()
+				mode = "awakening"
+				awaken_age = 0.0
+				sound.play("heal",.7,0.0)
+			return
+		"ember":
+			save_game()
+			notify("%s learned Ember. Practise it in training or in the Wilds." % model.display_beast())
 			return
 		"assess":
 			model.complete("assess")
@@ -540,6 +565,8 @@ func press_control(code: int) -> void:
 			if action=="interact": dispatch("next")
 		"talk":
 			if action in ["interact","strike"]: dispatch("talk_next")
+		"awakening":
+			if action=="interact": dispatch("return")
 		"result":
 			if action=="interact" and result_elapsed>=.65: dispatch("return")
 		"terminal":
@@ -932,6 +959,9 @@ func dispatch(action: String) -> void:
 				save_game()
 				previous_available = Progress.has_previous()
 		"return":
+			if mode=="awakening":
+				if awaken_age<AWAKEN_FLASH: return
+				after_result = "ember"
 			treatment_kind=""
 			mode = "terminal" if mode in ["inventory","guide"] else ("lab" if mode=="forge" else "hub")
 			holds.clear()
@@ -963,12 +993,9 @@ func dispatch(action: String) -> void:
 		"study":
 			if mode=="lab" and model.study():
 				save_game()
-				notify("Fire core analyzed. No core consumed.")
+				start_talk("theory")
 		"awaken":
-			if mode=="lab" and model.awaken():
-				save_game()
-				mode = "awakening"
-				sound.play("awaken",1.0,0.0)
+			if mode=="lab" and model.can_awaken(): start_talk("trial")
 		"calibrate":
 			if mode=="lab" and model.calibrate_legacy():
 				save_game()
@@ -1602,9 +1629,42 @@ func draw_stats() -> void:
 		var w = ThemeDB.fallback_font.get_string_size(row[1],HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 		tx(Vector2(1212-w,403+39*i),row[1],20,TEXT)
 
+## Two cores circle a small dark snake, fall inward, and are taken in.
+func _draw_offering(p: Vector2, u: float) -> void:
+	backdrop(.45+.30*u)
+	var heat=smoothstep(.35,1.0,u)
+	Woodland.glow(self,world.glow,p+Vector2(0,40),Vector2(420,340)*(1.0+heat),Color(1,.48,.16,.10+.55*heat))
+	draw_set_transform(p+Vector2(0,104),0.0,Vector2(1,.30))
+	for i in range(3): draw_arc(Vector2.ZERO,150-i*16,0,TAU,72,Color(1,.72,.40,.55-.15*i),3.0,true)
+	draw_set_transform(Vector2.ZERO)
+	# It trembles as the fire finds it, and its scales begin to glow.
+	var shiver=Vector2(sin(elapsed*47.0),0)*3.0*heat
+	Rig.snake(self,p+Vector2(0,98)+shiver,1.35,1,false,elapsed,1.0+heat,0.0,Color.WHITE.lerp(Color(3.2,1.7,.9),heat))
+	var far=lerpf(230.0,0.0,ease(clampf((u-.15)/.80,0,1),2.4))
+	for i in range(2):
+		var a=i*PI+u*u*13.0
+		for k in range(9):
+			var tail=a-k*.09*(.4+u)
+			var spot=p+Vector2(cos(tail)*far,sin(tail)*far*.42+10)
+			Woodland.glow(self,world.glow,spot,Vector2.ONE*(92-k*8),Color(1,.55,.20,.42*(1.0-k/9.0)))
+		var core=p+Vector2(cos(a)*far,sin(a)*far*.42+10)
+		Art.poly(self,[core+Vector2(0,-22),core+Vector2(16,-4),core+Vector2(0,20),core+Vector2(-16,-4)],Color("#c8682c"))
+		Art.poly(self,[core+Vector2(0,-22),core+Vector2(16,-4),core,core+Vector2(-16,-4)],Color("#ffc873"))
+	for i in range(40):
+		var w=fposmod(i*.618+elapsed*(.35+heat),1.0)
+		var from=Vector2.from_angle(i*2.4)*(300.0*(1.0-w))
+		draw_circle(p+Vector2(from.x,from.y*.6+20),2.4*w+.5,Color(1,.70,.32,w*heat))
+	draw_texture_rect(vignette,bounds,false)
+	ct(Vector2(640,560),"The cores open.",27,Color(TEXT,clampf(u*4,0,1)*(1.0-smoothstep(.40,.52,u))))
+	ct(Vector2(640,560),"%s does not look away." % model.display_beast(),27,Color(GOLD,smoothstep(.52,.64,u)))
+	draw_rect(bounds,Color(1,.90,.70,smoothstep(.90,1.0,u)))
+
 func draw_awakening() -> void:
-	backdrop(.45)
 	var p = Vector2(640,318)
+	if awaken_age<AWAKEN_FLASH:
+		_draw_offering(p,awaken_age/AWAKEN_FLASH)
+		return
+	backdrop(.45)
 	for i in range(7):
 		draw_arc(p,70+i*23,elapsed*.6+i,elapsed*.6+i+TAU*.85,80,Color(1,.56,.23,.4-i*.035),3,true)
 	for i in range(77):
@@ -1615,8 +1675,10 @@ func draw_awakening() -> void:
 	Rig.snake(self,p+Vector2(0,98),1.35,1,true,elapsed,1.0,.12+.12*sin(elapsed*1.3))
 	ct(Vector2(640,459),"AFFINITY AWAKENED",19,GOLD)
 	ct(Vector2(640,519),"Fire",57)
-	ct(Vector2(640,561),"Mastery 1  •  Ember command unlocked",23,TEXT)
-	button(Rect2(453,620,374,60),"Return to Brackenreach","return",true)
+	ct(Vector2(640,561),"%s can now fight beside you  •  Ember unlocked" % model.display_beast(),23,TEXT)
+	button(Rect2(453,620,374,60),"Continue","return",true)
+	var flash=1.0-smoothstep(0.0,.9,awaken_age-AWAKEN_FLASH)
+	if flash>0.0: draw_rect(bounds,Color(1,.90,.70,flash))
 
 func draw_battlefield() -> void:
 	# Stand the fighters above the thumbs.

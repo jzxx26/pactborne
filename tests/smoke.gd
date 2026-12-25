@@ -207,6 +207,23 @@ func test_prologue_play(g) -> void:
 	check(not g.model.in_prologue() and g.objective().contains("counter"),"Chapter One follows the rescue")
 	use(g,sites.lab)
 	check(g.mode=="lab","Buildings work normally afterwards")
+	# The researcher's theory, the trial and its aftermath.
+	g.model.add_item("core_ember",2);g.model.bond=10;g.model.stage=3
+	g.dispatch("study")
+	check(g.mode=="talk" and g.talk_id=="theory" and g.model.studied,"The first Fire core brings out the theory");await read_through(g)
+	check(g.mode=="lab" and g.model.count_item("core_ember")==2,"The theory costs nothing and returns to the lab")
+	g.model.bond=0;g.dispatch("awaken")
+	check(g.mode=="lab" and not g.model.fire,"The trial waits for a real bond")
+	g.model.bond=10;g.dispatch("awaken")
+	check(g.mode=="talk" and not g.model.fire and g.model.count_item("core_ember")==2,"No core is spent before the trial ends");await read_through(g,1)
+	check(g.mode=="awakening" and g.model.fire and g.model.mastery==1 and g.model.count_item("core_ember")==0,"Fire awakens once the cores open")
+	g.dispatch("return")
+	check(g.mode=="awakening","The awakening cannot be dismissed before it happens")
+	for age in [.3,1.6,2.5,2.7,4.0]:
+		g.awaken_age=age;g.queue_redraw();await process_frame
+	g.dispatch("return")
+	check(g.mode=="talk" and g.talk_id=="ember" and "choice" in str(g.talk_lines[3]),"The researcher remembers how it was done");await read_through(g)
+	check(g.mode=="hub" and not g.model.in_prologue(),"Life goes on with a small flame")
 	g.set_process(true)
 
 func run_tests() -> void:

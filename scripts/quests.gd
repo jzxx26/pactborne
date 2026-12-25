@@ -29,7 +29,7 @@ const STONES = [
 ]
 const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
 const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
-const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Researcher","mother":"Guardian serpent"}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent"}
 
 static func find(id:String) -> Dictionary:
 	for step in PROLOGUE:
@@ -184,7 +184,7 @@ const TALKS = {
 		["you","I'll look after it. Whatever it turns out to be."]
 	],
 	"assess":[
-		["researcher","Set {beast} on the plate, please. Don't worry. It only hums."],
+		["researcher","Orrin, research. Set {beast} on the plate, please. Don't worry. It only hums."],
 		["researcher","Rank F. Perfectly normal for a hatchling. Affinity... hm. One moment."],
 		["researcher","Serpents are Earth. Always. But there's no Earth here. There's nothing here at all. I've run it three times."],
 		["","Someone waiting in line laughs. \"Three days in the woods, for a garden snake?\""],
@@ -192,15 +192,45 @@ const TALKS = {
 		["researcher","The form only has boxes for the elements. I'm going to write \"unclassified\". Not \"none\". There's a difference, and I would like to know what it is."],
 		["researcher","If you ever find a Fire core, bring it to me. I have a theory. It may be a bad one."],
 		["day","The Serpent's Debt","{beast} has no power at all, and you have a great deal to learn. You begin together."]
+	],
+	"theory":[
+		["researcher","You found one! A Fire core, still warm. Set it down there. No, not near the papers."],
+		["researcher","I told you I had a theory. Here it is. Every beast hatches like a cup that's already full. Earth, Water, Fire. There's no space to pour in anything else."],
+		["researcher","{beast}'s cup is empty. Everyone who reads that writes \"nothing\". I think it means \"room\"."],
+		["you","You think {beast} could learn Fire?"],
+		["researcher","I think {beast} could be offered it. I've read all I need from this core, so keep it. Bring me two, and a bond strong enough that {beast} trusts you when things get hot."],
+		["researcher","And win something out there together first. I'd like both of you steady on your feet before I set fire to anything."]
+	],
+	"trial":[
+		["researcher","Two cores, one plate, one very brave snake. I've moved everything that burns. Twice."],
+		["researcher","When the cores open, the fire looks for somewhere to go. If {beast} wants it, it goes in. If not, it goes out. Nobody can force this part. Not me, and not you."],
+		["","{beast} looks at the two cores, and then at you."],
+		["choice",[["Rest your hand beside {beast}","beside","","{beast} leans against your palm, and doesn't look away from the light."],["\"Only if you want to.\"","asked","","{beast} is still for a moment. Then, slowly, {beast} slides onto the plate alone."]]],
+		["researcher","Opening them now. Whatever you two are thinking, keep thinking it."]
+	],
+	"ember":[
+		["","{beast} coughs. A spark the size of a fingernail lands on Orrin's notes, and they catch."],
+		["researcher","My notes! No, leave them, leave them. Look at {beast}! Is that... were there two heads this morning? I'd have written down two heads."],
+		["researcher","A serpent with Fire. There isn't a book in this building that says that can happen. It worked. My terrible theory worked!"],
+		["researcher","{trust} Somebody write that down. Not me. My notes are on fire."],
+		["researcher","It's a small flame, so be patient with it. Practise together. When it stops growing, bring me more Fire cores and we'll make room for more."],
+		["you","If there was room for Fire..."],
+		["researcher","...then there may be room for something else. Yes. I haven't slept since I thought of it."],
+		["researcher","Keep this between us for now, would you? Not everyone who hears \"empty core\" will be as happy for {beast} as I am."]
 	]
 }
 const MEMORIES = {"open":" My son says you held out an empty hand.","wait":" My son says you put down your blade and sat with him."}
+
+const TRUST = {"beside":"And the reading jumped the moment you put your hand down. Not when the cores opened. Before.","asked":"And the reading jumped when you gave {beast} the choice. Not when the cores opened. Before."}
 
 static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array:
 	var memory=""
 	for key in MEMORIES:
 		if marks.get(key,false)==true: memory=MEMORIES[key]
-	var words={"player":player,"beast":beast,"memory":memory}
+	var trust="And the reading jumped before the cores even opened."
+	for key in TRUST:
+		if marks.get(key,false)==true: trust=TRUST[key].format({"beast":beast})
+	var words={"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

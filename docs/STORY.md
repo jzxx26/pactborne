@@ -23,7 +23,8 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 
 ## Approved and implemented names (v1.3.0)
 - **Maren** (approved): blunt, kind herbalist who runs the Brackenreach infirmary; learned from a teacher whose notebooks she keeps.
-- Used in the playable prologue, open to revision: **thornrot** (the wound's infection), **moonmoss** (poultice), **Lanternbloom** (the rare medicinal flower) and the three **waystones** that wake it. The researcher is still unnamed.
+- Used in the playable prologue, open to revision: **thornrot** (the wound's infection), **moonmoss** (poultice), **Lanternbloom** (the rare medicinal flower) and the three **waystones** that wake it. **Orrin** (approved): the lab researcher; curious, kind, rarely sleeps. His internal ID in code is `researcher`.
+- Fire awakening (v1.4.0): his theory is that an empty core means "room", not "nothing". The fire is offered, never forced. He asks to keep it quiet, which sets up the people who would exploit an empty core.
 
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
