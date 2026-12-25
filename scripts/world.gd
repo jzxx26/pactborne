@@ -107,6 +107,11 @@ func _river_alpha(p:Vector2) -> Vector2:
 	var shore=1.0-smoothstep(0.0,34.0,absf(signed_depth))
 	return Vector2(shore,water)
 
+## What the ground underfoot sounds like.
+func surface(p:Vector2) -> String:
+	if p.x>1234 and p.x<1432 and p.y>BRIDGE_FAR-8 and p.y<BRIDGE_NEAR+8: return "wood"
+	return "stone" if _path_alpha(p)>.5 else "grass"
+
 func _init() -> void:
 	var candidates: Dictionary = {}
 	for i in range(TRAILS.size()):
