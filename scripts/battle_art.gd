@@ -400,6 +400,26 @@ static func shake(d) -> Vector2:
 static func hit_stop(kind_id:String) -> float:
 	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10,"tide":.05,"shell_break":.12}.get(kind_id,0.0)
 
+## The path of a coming leap: dashes that fill up, and a ring that closes on
+## the landing spot exactly when it is time to guard.
+static func _leap_arc(c:CanvasItem,d,ratio:float,col:Color) -> void:
+	var from=Vector2(d.enemy_x,470)
+	var to=Vector2(d.player_x,500)
+	var steps=14
+	for i in range(steps):
+		var u=(i+.15)/steps
+		var v=(i+.70)/steps
+		var a=from.lerp(to,u)-Vector2(0,sin(u*PI)*92)
+		var b=from.lerp(to,v)-Vector2(0,sin(v*PI)*92)
+		var on=u<=ratio
+		c.draw_line(a,b,Color(col,.95 if on else .28),6 if on else 3,true)
+	var ring=lerpf(118.0,40.0,ratio)
+	var now:bool=d.warning<=d.PERFECT
+	c.draw_set_transform_matrix(frame*Transform2D(Vector2(1,0),Vector2(0,.34),Vector2(d.player_x,551)))
+	c.draw_arc(Vector2.ZERO,40,0,TAU,48,Color(1,.9,.7,.55),3,true)
+	c.draw_arc(Vector2.ZERO,ring,0,TAU,56,Color("#8dffc9") if now else col,8 if now else 5,true)
+	c.draw_set_transform_matrix(frame)
+
 static func warning_ground(c:CanvasItem,d) -> void:
 	if d.warning<=0 or d.result!=0:return
 	var reach:float=d.reach()
@@ -408,6 +428,12 @@ static func warning_ground(c:CanvasItem,d) -> void:
 	var floor_y:float=555
 	var start_x:float=maxf(85,d.enemy_x-reach)
 	var end_x:float=minf(1195,d.enemy_x+reach)
+	if d.lunging:
+		# A leap lands on the player, so that is where the danger is drawn.
+		col=Color(1,.52,.16,.95)
+		start_x=maxf(85,minf(d.enemy_x-60,d.player_x-70))
+		end_x=minf(1195,maxf(d.enemy_x+60,d.player_x+70))
+		_leap_arc(c,d,ratio,col)
 	var span=end_x-start_x
 	c.draw_rect(Rect2(start_x,floor_y-4,span,14),Color(col,0.085))
 	c.draw_line(Vector2(start_x,floor_y+10),Vector2(end_x,floor_y+10),Color(col,.28+.40*ratio),2,true)

@@ -41,6 +41,7 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.2.0 difficulty: owner approved it after learning the attack patterns. Keep it; do not make fights easier.
 - [x] v1.6.1: vault made harder after the owner's playtest: ordered brazier puzzle, Stone Watcher, Hollow Thornback. Vault Sentry approved as is.
 - [x] v1.6.0: "What the Sentinel Kept": thorn wall burned with Fire, explorable vault, brazier puzzle, Vault Sentry, map of further rooms, Orrin scene. Completes B3.
+- [x] v1.7.0: Hollow Thornback eased after a 30-minute playtest wall. Leaps now mark the landing spot (they had marked the starting spot), and steady opponents never leap twice in a row up close.
 - [x] v1.7.0: Chapter Two, "What the River Remembers": flooded hall with water-level puzzle, Water awakening, companion voice, Tide ability, Tide Warden, first meeting with the man in grey.
 - [ ] Water breakthroughs beyond mastery 40, and Water creatures in the Wilds as a renewable source of Water cores.
 - [ ] Unique creature art for the river enemies, which are recoloured for now.

@@ -131,6 +131,7 @@ func listen(duel) -> void:
 	_tide=duel.tide_cast
 	if duel.warning>_warning:
 		if wooden: play("creak",.8 if duel.heavy else 1.0)
+		elif duel.lunging: play("growl",1.38,.02)
 		elif duel.heavy: play("roar",.80 if boss else 1.0)
 		else: play("growl",.72 if boss else 1.0)
 	_swings=duel.strike_index

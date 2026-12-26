@@ -17,13 +17,14 @@ const TUNING = {
 	"Stone Watcher":{"hp":265.0,"light":.57,"heavy":.80,"gap":.86,"rest":.58,"heavy_rest":.95,"speed":200.0,"damage":22.5,"chain":.40,"lunge":.65,
 		"pattern":["light","combo","heavy","light","heavy","triple"]},
 	# Emptied of its core: no fear, little rest, and it never stops coming.
-	"Hollow Thornback":{"hp":350.0,"light":.53,"heavy":.80,"gap":.66,"rest":.52,"heavy_rest":.86,"speed":255.0,"damage":24.5,"chain":.38,"lunge":.60,
-		"pattern":["lunge","combo","heavy","light","triple","lunge","heavy"]},
+	# `steady` opponents never leap twice in a row, so their rhythm can be learned.
+	"Hollow Thornback":{"hp":315.0,"light":.57,"heavy":.84,"gap":.84,"rest":.60,"heavy_rest":.95,"speed":235.0,"damage":23.5,"chain":.42,"lunge":.84,"steady":true,
+		"pattern":["light","combo","heavy","lunge","light","triple","heavy"]},
 	"Drowned Husk":{"hp":285.0,"light":.55,"heavy":.80,"gap":.76,"rest":.56,"heavy_rest":.90,"speed":215.0,"damage":23.0,"chain":.40,"lunge":.64,
 		"pattern":["heavy","light","combo","heavy","triple"]},
-	"Silt Stalker":{"hp":270.0,"light":.53,"heavy":.80,"gap":.72,"rest":.54,"heavy_rest":.88,"speed":260.0,"damage":22.0,"chain":.38,"lunge":.60,
-		"pattern":["lunge","light","combo","lunge","heavy"]},
-	"Tide Warden":{"hp":400.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":225.0,"damage":23.5,"chain":.40,"lunge":.62,
+	"Silt Stalker":{"hp":270.0,"light":.53,"heavy":.80,"gap":.72,"rest":.54,"heavy_rest":.88,"speed":260.0,"damage":22.0,"chain":.42,"lunge":.80,"steady":true,
+		"pattern":["light","lunge","combo","light","heavy"]},
+	"Tide Warden":{"hp":400.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":225.0,"damage":23.5,"chain":.42,"lunge":.80,"steady":true,
 		"pattern":["light","heavy","combo","lunge","light","heavy"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
 		"pattern":["light","combo","heavy","light","heavy","combo"]}
@@ -47,6 +48,7 @@ var tune: Dictionary
 var warning_total: float = 1.0
 var chain: int = 0
 var lunging: bool = false
+var last_leap: bool = false
 var enraged: bool = false
 var roar: float = 0.0
 var power: float = 1.0
@@ -328,10 +330,11 @@ func reach() -> float:
 func _wind_up(style: String) -> void:
 	heavy = style=="heavy"
 	lunging = style=="lunge"
+	last_leap = lunging
 	chain = {"combo":1,"triple":2}.get(style,0)
 	warning_total = tune[{"heavy":"heavy","lunge":"lunge"}.get(style,"light")]
 	warning = warning_total
-	notice = "HEAVY ATTACK · EVADE!" if heavy else ("Lunge · guard or evade" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
+	notice = "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
 	notice_time = warning
 
 func _ignite() -> void:
@@ -468,9 +471,14 @@ func step(delta: float) -> void:
 		if dist>125 and recovering<=0:
 			enemy_x=move_toward(enemy_x,player_x,pace*tune.speed)
 		if timer<=0 and dist<200:
-			_wind_up(tune.pattern[attack_count%tune.pattern.size()])
+			var style:String=tune.pattern[attack_count%tune.pattern.size()]
+			# After a leap across the arena, the next one in the pattern is skipped.
+			if style=="lunge" and last_leap and tune.get("steady",false):
+				attack_count+=1
+				style=tune.pattern[attack_count%tune.pattern.size()]
+			_wind_up(style)
 			attack_count+=1
-		elif timer<=-.45 and dist<430 and recovering<=0 and tune.lunge>0:
+		elif timer<=(-1.5 if last_leap and tune.get("steady",false) else -.45) and dist<430 and recovering<=0 and tune.lunge>0:
 			# Keeping away and casting is safe only for a moment.
 			_wind_up("lunge")
 

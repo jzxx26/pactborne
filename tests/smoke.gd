@@ -488,7 +488,24 @@ func test_tide_play(g) -> void:
 		g.mode=mode;g.queue_redraw();await process_frame
 	g.mode="hub";g.bark="";g.set_process(true)
 
+func test_leaps() -> void:
+	var p=Progress.new();p.stage=4;p.mastery=60
+	for kind in ["Hollow Thornback","Silt Stalker","Tide Warden"]:
+		check(Duel.TUNING[kind].lunge>=.80 and Duel.TUNING[kind].lunge>Duel.PERFECT*2,kind+" gives time to read a leap")
+		for gap in [100.0,320.0]:
+			var d=Duel.new(p,kind);d.max_hp=99999;d.hp=99999
+			var styles=[];var before=0.0
+			for i in range(60*40):
+				d.player_x=300;d.enemy_x=clampf(d.enemy_x,300+gap*.95,300+gap) if d.warning<=0 else d.enemy_x
+				d.step(1.0/60)
+				if d.warning>before and d.warning==d.warning_total: styles.append("leap" if d.lunging else "other")
+				before=d.warning
+			var twice=false
+			for i in range(1,styles.size()): twice=twice or (gap<200 and styles[i]=="leap" and styles[i-1]=="leap")
+			check(styles.size()>8 and not twice,"%s keeps a steady rhythm at %d" % [kind,gap])
+
 func run_tests() -> void:
+	test_leaps()
 	test_tide_rules()
 	test_tide_combat()
 	test_drowned_hall()
