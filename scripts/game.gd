@@ -271,12 +271,13 @@ func _process(delta: float) -> void:
 		vault.marks = model.marks
 		if vault.step(delta)=="out":
 			sound.play("dodge",.6)
-			notify("The draught snuffs a flame out.")
+			notify("The draught snuffs a flame out. Try starting somewhere else.")
 		var axis = Vector2(_axis("right","left"),_axis("down","up"))
 		if axis.length() > 1: axis = axis.normalized()
 		if joy_value.length() > .01: axis = joy_value
 		joy_age+=delta
 		advance_explorer(axis,delta)
+		if vault.hollow_waits() and hero.y<Vault.HOLLOW_LINE: start_talk("hollow")
 	elif mode == "awakening":
 		var before = awaken_age
 		awaken_age += delta
@@ -452,6 +453,10 @@ func finish_talk() -> void:
 			save_game()
 			if id=="debrief": notify("The river is next. That story is still being written.")
 			return
+		"hollow":
+			mode = "vault"
+			start_duel("Hollow Thornback","v_hollow")
+			return
 		"enter","mural1","mural2","camp","waking","map":
 			mode = "vault"
 			save_game()
@@ -600,6 +605,9 @@ func interact_vault(place: Dictionary) -> void:
 			sound.play("coins")
 			save_game()
 			notify("Found 2 Fire cores and 40 coins.")
+	elif id=="watcher":
+		if model.hp<20: notify("Too injured for this fight. Rest at the infirmary first.")
+		else: start_duel("Stone Watcher","v_watch")
 	elif id=="sentry":
 		if model.hp<20: notify("Too injured for this fight. Rest at the infirmary first.")
 		else: start_duel("Vault Sentry","v_sentry")
@@ -906,7 +914,7 @@ func finish_duel(won: bool) -> void:
 		model.marks["guarded"] = true
 		after_result = "found"
 	elif active_encounter=="q_elder" and won: model.marks["elder"] = true
-	elif active_encounter=="v_sentry" and won: model.vault_mark("v_sentry")
+	elif active_encounter in ["v_sentry","v_watch","v_hollow"] and won: model.vault_mark(active_encounter)
 	if not won and round_kind!="Training":
 		in_vault = false
 		hero = World.SITES[3].at+Vector2(0,45)
@@ -920,7 +928,7 @@ func finish_duel(won: bool) -> void:
 
 func objective() -> String:
 	if model.in_prologue(): return Quests.goal(model.prologue,model.marks)
-	if in_vault: return Quests.vault_goal(model.marks)
+	if in_vault: return "The vault is quiet now." if model.ruin==Quests.COMPLETE else Quests.vault_goal(model.marks)
 	if model.in_ruin(): return Quests.goal(model.ruin,model.marks)
 	if model.training == 0: return "Win a training bout at the arena."
 	if not model.counter: return "Learn Ivara's counter technique."
@@ -1881,14 +1889,14 @@ func draw_battlefield() -> void:
 	BattleArt.frame=Transform2D(0.0,pivot+kick)*Transform2D(Vector2(fight_zoom,0),Vector2(0,fight_zoom),Vector2.ZERO)*Transform2D(0.0,-pivot)
 	draw_set_transform_matrix(BattleArt.frame)
 	# Overscan hides the picture edge while the camera kicks.
-	if round_kind=="Vault Sentry": Vault.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed,world.glow)
+	if in_vault or round_kind in ["Vault Sentry","Stone Watcher","Hollow Thornback"]: Vault.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed,world.glow)
 	else: Woodland.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed)
 	var p = Vector2(duel.visual_player_x(),548)
 	var e = Vector2(duel.enemy_x,548)
 	var f = duel.direction()
 	BattleArt.warning_ground(self,duel)
 	moon_shadow(p,105)
-	if not is_finale() or result_elapsed<BattleArt.BURST: moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback","Vault Sentry"] else 170)
+	if not is_finale() or result_elapsed<BattleArt.BURST: moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback"] else 170)
 	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
 	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
 	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)

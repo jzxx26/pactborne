@@ -21,8 +21,12 @@ const CHEST = Vector2(130,1110)
 const CAMP = Vector2(1450,1100)
 const INNER_THORNS = Vector2(810,1450)
 const SIDE_THORNS = Vector2(272,1180)
-# A draught puts single flames out again; all three together hold.
-const FLAME_TIME = 7.5
+# A draught puts single flames out again; all three together hold. Tight on
+# purpose: starting with the far brazier works, leaving it for last does not.
+const FLAME_TIME = 4.6
+const WATCHER = Vector2(205,1112)
+const HOLLOW = Vector2(810,560)
+const HOLLOW_LINE = 640.0
 const DARK = Color(.075,.085,.125)
 var clock: float = 0.0
 var origin: Vector2 = Vector2.ZERO
@@ -51,10 +55,18 @@ func blockers() -> Array[Rect2]:
 	list.append(Rect2(CAMP+Vector2(2,-42),Vector2(62,40)))
 	if not has("v_thorn1"): list.append(Rect2(720,1405,180,45))
 	if not has("v_thorn2"): list.append(Rect2(255,1020,45,180))
+	if watcher_stands(): list.append(Rect2(165,1020,80,180))
 	if not has("v_sentry"):
 		list.append(Rect2(SENTRY-Vector2(62,44),Vector2(124,50)))
 		list.append(Rect2(720,840,180,66))
 	return list
+
+func watcher_stands() -> bool:
+	return not has("v_watch") and not has("v_chest")
+
+## It rises when someone steps into the last room.
+func hollow_waits() -> bool:
+	return has("v_sentry") and not has("v_hollow") and not has("v_map")
 
 func open_at(p: Vector2, solid: Array[Rect2]) -> bool:
 	for corner in [Vector2(-13,-10),Vector2(13,-10),Vector2(-13,6),Vector2(13,6)]:
@@ -116,6 +128,7 @@ func places() -> Array[Dictionary]:
 	add.call("exit",Vector2(810,1845),"Steps","Back up to the Wilds.","Leave","door")
 	if not has("v_thorn1"): add.call("thorn1",Vector2(810,1490),"Dead thorns","Dry as paper.","Burn","ember")
 	if not has("v_thorn2"): add.call("thorn2",Vector2(350,1130),"Dead thorns","Something glints behind them.","Burn","ember")
+	elif watcher_stands(): add.call("watcher",WATCHER+Vector2(75,20),"Stone Watcher","It guards the chest behind it.","Fight","sword")
 	elif not has("v_chest"): add.call("chest",CHEST+Vector2(48,24),"Iron-bound chest","Untouched for a very long time.","Open","pouch")
 	if not has("v_lit"):
 		for i in range(BRAZIERS.size()):
@@ -124,7 +137,7 @@ func places() -> Array[Dictionary]:
 	add.call("mural1",Vector2(600,935),"Carved wall","People, jars and sleeping beasts.","Look","door")
 	add.call("mural2",Vector2(1080,935),"Carved wall","A serpent around a door.","Look","door")
 	add.call("camp",CAMP+Vector2(-40,24),"Someone's camp","This isn't old.","Search","pouch")
-	if not has("v_map"): add.call("basin",BASIN+Vector2(0,44),"Empty basin","Scorched, a very long time ago.","Offer fire","ember")
+	if has("v_hollow") and not has("v_map"): add.call("basin",BASIN+Vector2(0,44),"Empty basin","Scorched, a very long time ago.","Offer fire","ember")
 	return list
 
 func near(p: Vector2, _looted: Dictionary = {}, _stage: int = 0) -> Dictionary:
@@ -218,7 +231,7 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 	Woodland.glow(c,glow,Vector2(810,1850),Vector2(300,150),Color(.62,.76,.90,.26))
 	var layers = _layers(hero,actors)
 	for item in layers:
-		var wide: float = {"brazier":58.0,"pillar":76.0,"sentry":130.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"camp":0.0,"thorns":0.0,"door":0.0}[item.kind]
+		var wide: float = {"brazier":58.0,"pillar":76.0,"sentry":130.0,"watcher":110.0,"hollow":100.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"camp":0.0,"thorns":0.0,"door":0.0}[item.kind]
 		if wide>0.0: Woodland.shadow(c,shade,item.at+Vector2(2,1),Vector2(wide,wide*.36),.85)
 	if not actors.focus.is_empty():
 		c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.42),origin+actors.focus.at))
@@ -297,6 +310,8 @@ func _layers(hero: Vector2, actors: Dictionary) -> Array:
 	list.append({"kind":"camp","at":CAMP})
 	if door<1.0: list.append({"kind":"door","at":Vector2(810,901)})
 	if not has("v_sentry"): list.append({"kind":"sentry","at":SENTRY})
+	if watcher_stands(): list.append({"kind":"watcher","at":WATCHER})
+	if hollow_waits(): list.append({"kind":"hollow","at":HOLLOW})
 	for pair in [["v_thorn1",INNER_THORNS,196.0],["v_thorn2",SIDE_THORNS,150.0]]:
 		if not has(pair[0]) or burns.get(pair[0],9.0)<1.6: list.append({"kind":"thorns","at":pair[1],"key":pair[0],"wide":pair[2]})
 	list.append({"kind":"hero","at":hero})
@@ -333,6 +348,15 @@ func _draw_item(c: CanvasItem, item: Dictionary, actors: Dictionary, t: float, g
 			var eye = Rig.beast(c,"construct",p,.42,-1,Rig.beast_idle(t) if awake else Rig.beast_pose(),t if awake else 0.0,lit*(Color(.80,.90,1.05) if awake else Color(.62,.66,.74)),parent)
 			c.draw_set_transform(origin)
 			if awake: Woodland.glow(c,glow,eye,Vector2.ONE*70.0,Color(.45,.80,1.0,.75+.2*sin(t*5)))
+		"watcher":
+			var up = has("v_thorn2")
+			var look = Rig.beast(c,"construct",p,.36,1,Rig.beast_idle(t) if up else Rig.beast_pose(),t if up else 0.0,lit*(Color(.80,.90,1.05) if up else Color(.62,.66,.74)),parent)
+			c.draw_set_transform(origin)
+			if up: Woodland.glow(c,glow,look,Vector2.ONE*58.0,Color(.45,.80,1.0,.75+.2*sin(t*5)))
+		"hollow":
+			var stare = Rig.beast(c,"thornback",p,.36,-1,Rig.beast_idle(t*.5),t*.5,lit*Color(.50,.46,.66),parent)
+			c.draw_set_transform(origin)
+			Woodland.glow(c,glow,stare,Vector2.ONE*46.0,Color(.68,.52,1.0,.6+.3*sin(t*2.0)))
 		"hero":
 			var phase = Woodland.gait_phase(actors.walk_time)
 			if absf(actors.direction.x)>absf(actors.direction.y):

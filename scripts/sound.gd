@@ -116,7 +116,7 @@ func begin_duel() -> void:
 ## Turns this frame's changes in the duel into sound.
 func listen(duel) -> void:
 	var boss:bool=duel.kind=="Ember Sentinel"
-	var wooden:bool=duel.kind in ["Training","Vault Sentry"]
+	var wooden:bool=duel.kind in ["Training","Vault Sentry","Stone Watcher"]
 	if duel.strike_index!=_swings: play("swing")
 	if duel.evade>_evade: play("dodge")
 	if duel.cast>_cast:
