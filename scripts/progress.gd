@@ -298,8 +298,10 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 		return "Retreated with injuries. Visit the infirmary."
 	victories += 1
 	var gain = 3 if kind == "Ember Sentinel" else 1
-	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback","Vault Sentry"] else "core_earth"
-	add_item(core_id,gain)
+	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback","Vault Sentry","Stone Watcher"] else "core_earth"
+	# A hollow beast has nothing left to give.
+	if kind=="Hollow Thornback": gain=0
+	if gain>0: add_item(core_id,gain)
 	add_item("twig")
 	var herbs = victories%3==0
 	if herbs: add_item("herb")
@@ -308,7 +310,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = 4
 	elif stage < 3: stage = 3
-	return ("+%d %s%s · +%d coins%s · +1 twig%s\n" % [gain,Items.item_name(core_id),"" if gain==1 else "s",18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
+	return ("%s · +%d coins%s · +1 twig%s\n" % ["No core left to take" if gain==0 else "+%d %s%s" % [gain,Items.item_name(core_id),"" if gain==1 else "s"],18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
 	return has_companion() and count_item("core_ember")>=1 and not studied

@@ -39,6 +39,7 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.1.0: PC keys shown on screen, right click to strike, Q for Ember, rebindable controls.
 - [x] v1.2.0: faster and tougher opponents with combos and lunges, Sentinel second phase, Fire-scaled Wilds. Tuned with simulated players.
 - [x] v1.2.0 difficulty: owner approved it after learning the attack patterns. Keep it; do not make fights easier.
+- [x] v1.6.1: vault made harder after the owner's playtest: ordered brazier puzzle, Stone Watcher, Hollow Thornback. Vault Sentry approved as is.
 - [x] v1.6.0: "What the Sentinel Kept": thorn wall burned with Fire, explorable vault, brazier puzzle, Vault Sentry, map of further rooms, Orrin scene. Completes B3.
 - [ ] Next: Water. Agree its story beats, place, ability and fights with the owners before building.
 - [x] v1.5.0: Sentinel death sequence, Chapter One ending card, rewatch from the terminal, saved play time (optional `played` key).

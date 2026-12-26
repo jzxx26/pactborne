@@ -30,6 +30,7 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 - The Sentinel guarded a buried vault behind a wall of dead thorns, facing outward: it kept people out, not something in.
 - The vault is one of many linked rooms under the valley. Its carved map shows one under the river, and one unconnected mark with an egg inside it: the chamber where the guardian serpent found the egg.
 - Carvings show robed people pouring elements over sleeping beasts, and stepping back from a serpent to give it room.
+- A Thornback without a core still moves and fights in the last room. Orrin does not know how that is possible.
 - Someone camped inside recently without cutting the thorns, and left a crate of emptied, blackened cores. How they got in, and who they are, is deliberately unanswered.
 
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)

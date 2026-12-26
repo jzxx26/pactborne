@@ -26,7 +26,7 @@ const RUIN = [
 	{"id":"debrief","goal":"Tell Orrin what you found.","site":"lab","talk":"debrief"}
 ]
 const GATE = Vector2(2768,290)
-const VAULT_NEEDS = {"v_gate":[],"v_thorn1":["v_gate"],"v_thorn2":["v_gate"],"v_lit":["v_thorn1"],"v_sentry":["v_lit"],"v_map":["v_sentry"],"v_chest":["v_thorn2"],"v_camp":["v_thorn1"]}
+const VAULT_NEEDS = {"v_gate":[],"v_thorn1":["v_gate"],"v_thorn2":["v_gate"],"v_lit":["v_thorn1"],"v_sentry":["v_lit"],"v_hollow":["v_sentry"],"v_map":["v_hollow"],"v_watch":["v_thorn2"],"v_chest":["v_watch"],"v_camp":["v_thorn1"]}
 const HOLLOW = Vector2(1500,1330)
 const GLADE = Vector2(2900,1890)
 const MOSS = [Vector2(1196,470),Vector2(1190,1240),Vector2(1200,1600)]
@@ -61,9 +61,10 @@ static func after_ruin(id:String) -> String:
 
 static func vault_goal(marks:Dictionary) -> String:
 	if marks.get("v_map",false)==true: return "Leave the vault and find Orrin."
+	if marks.get("v_hollow",false)==true: return "Offer fire to the empty basin."
 	if marks.get("v_sentry",false)==true: return "Follow the open passage north."
 	if marks.get("v_lit",false)==true: return "Defeat the Vault Sentry."
-	if marks.get("v_thorn1",false)==true: return "Light all three braziers before the draught puts them out."
+	if marks.get("v_thorn1",false)==true: return "Keep all three braziers burning at once. The order matters."
 	return "Burn a way through the thorns."
 
 static func moss_count(marks:Dictionary) -> int:
@@ -277,6 +278,11 @@ const TALKS = {
 		["","All three flames stand up straight. The draught stops."],
 		["","By the far door, a stone beast you had taken for a statue opens two blue eyes."]
 	],
+	"hollow":[
+		["","A Thornback is lying against the basin, or what's left of one. Its eyes are open. There is nothing behind them."],
+		["you","Its core is gone. Somebody took it... and it's still breathing."],
+		["","It gets up."]
+	],
 	"map":[
 		["","{beast} lowers both heads and breathes into the basin. The fire doesn't settle. It runs."],
 		["","Lines of flame race across the floor and up the wall, over a great carved serpent with more heads than you can count."],
@@ -290,6 +296,7 @@ const TALKS = {
 		["researcher","Slowly. Start again from \"the floor caught fire\"."],
 		["researcher","Rooms under the whole valley, all joined together. And a guard that stood outside until it had forgotten why. Oh, I'm never going to sleep again."],
 		["researcher","{husk}"],
+		["researcher","{hollow}"],
 		["researcher","Say nothing in town. If somebody else is looking for these rooms, I'd rather they didn't know that we are too."],
 		["you","The nearest one is under the river."],
 		["researcher","Water. Fire and water, in one small snake. I'd call that impossible, but I said that last time, and lost my notes."],
@@ -311,7 +318,9 @@ static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array
 	var husk="And you're sure you were alone down there? It's only... you said the dust by the door was already disturbed. I don't like that."
 	if marks.get("took",false)==true: husk="And this black core you brought me. It isn't burnt out. It's been emptied. I don't know how to do that, and I don't want to meet anyone who does."
 	elif marks.get("left",false)==true: husk="And a crate of black, empty cores? You were right not to touch them. Cores don't end up like that by themselves. Somebody emptied them."
-	var words={"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
+	var hollow="Nothing like this is written in any book I own. I've checked. I own a great many books."
+	if marks.get("v_hollow",false)==true: hollow="And that Thornback. A beast can't stand up without its core, let alone fight. So either I'm wrong about how beasts work, or somebody has found a way to make them keep going. I'd much rather be wrong."
+	var words={"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

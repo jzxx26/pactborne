@@ -14,6 +14,11 @@ const TUNING = {
 		"pattern":["light","heavy","combo","light","combo","heavy"]},
 	"Vault Sentry":{"hp":300.0,"light":.56,"heavy":.80,"gap":.84,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.40,"lunge":.64,
 		"pattern":["heavy","light","triple","heavy","light","combo"]},
+	"Stone Watcher":{"hp":265.0,"light":.57,"heavy":.80,"gap":.86,"rest":.58,"heavy_rest":.95,"speed":200.0,"damage":22.5,"chain":.40,"lunge":.65,
+		"pattern":["light","combo","heavy","light","heavy","triple"]},
+	# Emptied of its core: no fear, little rest, and it never stops coming.
+	"Hollow Thornback":{"hp":350.0,"light":.53,"heavy":.80,"gap":.66,"rest":.52,"heavy_rest":.86,"speed":255.0,"damage":24.5,"chain":.38,"lunge":.60,
+		"pattern":["lunge","combo","heavy","light","triple","lunge","heavy"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
 		"pattern":["light","combo","heavy","light","heavy","combo"]}
 }
@@ -262,7 +267,7 @@ func _land_strike() -> void:
 		var damage=13.0+blade*3
 		if recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry"]: damage*=.62
+		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage

@@ -263,6 +263,7 @@ func test_vault_rules() -> void:
 	check(not p.complete_ruin("gate") and p.complete_ruin("tell") and not p.complete_ruin("gate"),"The gate must really burn")
 	check(not p.vault_mark("v_map") and p.vault_mark("v_gate") and not p.vault_mark("v_gate") and p.complete_ruin("gate"),"Vault steps keep their order and happen once")
 	p.vault_mark("v_thorn2")
+	check(not p.vault_mark("v_chest") and p.vault_mark("v_watch"),"The chest is guarded")
 	var cores=p.count_item("core_ember")
 	check(p.vault_mark("v_chest") and not p.vault_mark("v_chest") and p.count_item("core_ember")==cores+2,"The chest pays once")
 	var copy=Progress.from_code(p.to_code())
@@ -271,7 +272,7 @@ func test_vault_rules() -> void:
 	check(copy.ruin=="tell" and copy.in_ruin(),"Finished journeys from older versions can begin the vault")
 	# Walk every route by flood fill, before and after the ways are opened.
 	var v=Vault.new()
-	for state in [[{},"nothing",["thorn1"]],[{"v_thorn1":true,"v_thorn2":true},"thorns",["brazier0","brazier1","brazier2","chest","mural1","mural2","camp"]],[{"v_thorn1":true,"v_thorn2":true,"v_lit":true},"flames",["sentry"]],[{"v_thorn1":true,"v_lit":true,"v_sentry":true},"door",["basin","exit"]]]:
+	for state in [[{},"nothing",["thorn1"]],[{"v_thorn1":true,"v_thorn2":true},"thorns",["watcher","brazier0","brazier1","brazier2","mural1","mural2","camp"]],[{"v_thorn1":true,"v_thorn2":true,"v_lit":true},"flames",["sentry"]],[{"v_thorn1":true,"v_thorn2":true,"v_watch":true},"watcher",["chest"]],[{"v_thorn1":true,"v_lit":true,"v_sentry":true,"v_hollow":true},"door",["basin","exit"]]]:
 		v.marks=state[0]
 		var solid=v.blockers()
 		var seen={}
@@ -292,11 +293,19 @@ func test_vault_rules() -> void:
 		if state[1]=="flames": check(not seen.keys().any(func(q): return q.y<840),"The sentry's door stays shut until it falls")
 	v=Vault.new();v.marks={"v_thorn1":true}
 	v.light_brazier(0);v.step(1.0);v.light_brazier(1)
-	check(not v.all_lit() and v.step(6.6)=="out" and v.flames.size()==1,"A draught puts a lone flame out")
-	var spot=Vault.BRAZIERS[0]+Vector2(0,30);var seconds=0.0
-	for i in [1,2]:
-		seconds+=spot.distance_to(Vault.BRAZIERS[i])/282.0;spot=Vault.BRAZIERS[i]
-	check(seconds<Vault.FLAME_TIME*.85,"There is time to light all three")
+	check(not v.all_lit() and v.step(3.7)=="out" and v.flames.size()==1,"A draught puts a lone flame out")
+	# Reach shortens every run; even so, only a sensible order is fast enough.
+	var run=func(order):
+		var spot=Vault.BRAZIERS[order[0]];var seconds=0.0
+		for i in [order[1],order[2]]:
+			seconds+=maxf(0,spot.distance_to(Vault.BRAZIERS[i])-70)/282.0;spot=Vault.BRAZIERS[i]
+		return seconds
+	check(run.call([1,0,2])<Vault.FLAME_TIME*.80 and run.call([1,2,0])<Vault.FLAME_TIME*.80,"Starting far away leaves time for all three")
+	check(run.call([0,1,2])>Vault.FLAME_TIME,"Leaving the far brazier for the middle fails")
+	var after=Vault.new();after.marks={"v_sentry":true,"v_map":true}
+	check(not after.hollow_waits(),"Finished vaults stay finished")
+	p.fire=true;var kept=p.count_item("core_earth")
+	check("No core" in p.reward("Hollow Thornback",true,50,0) and p.count_item("core_earth")==kept,"A hollow beast gives no core")
 
 func test_vault_play(g) -> void:
 	g.model=Progress.new();g.model.set_name("player","Jason");g.model.set_name("beast","Vesper")
@@ -312,7 +321,9 @@ func test_vault_play(g) -> void:
 		g.mode="vault"
 		for place in g.vault.places():
 			if place.id==id: g.interact_vault(place)
-	act.call("thorn1");act.call("thorn2");act.call("chest")
+	act.call("thorn1");act.call("thorn2");act.call("watcher")
+	check(g.round_kind=="Stone Watcher","The chest has a guard");win(g);act.call("chest")
+	check(g.model.marks.get("v_chest",false)==true,"Beating it opens the chest")
 	act.call("mural1");await read_through(g);act.call("mural2");await read_through(g);act.call("camp");await read_through(g)
 	check(g.mode=="vault" and g.model.marks.took==true,"Clues can be read along the way")
 	for i in range(3): act.call("brazier%d" % i)
@@ -325,6 +336,11 @@ func test_vault_play(g) -> void:
 	use(g,Quests.GATE);act.call("sentry");win(g)
 	check(g.mode=="vault" and g.model.marks.v_sentry==true,"Victory opens the inner door")
 	g.vault.step(5.0);act.call("basin")
+	check(g.mode=="vault" and g.model.ruin=="vault","The basin waits behind the hollow beast")
+	g.hero=Vector2(810,630);g._process(.01)
+	check(g.talk_id=="hollow","It rises as the player enters");await read_through(g)
+	check(g.round_kind=="Hollow Thornback","The hollow beast attacks");win(g)
+	act.call("basin")
 	check(g.talk_id=="map" and g.model.ruin=="debrief","The basin shows the map");await read_through(g)
 	for i in range(4):
 		g.vault.step(1.0);g.hero=Vector2(810,520);g.settle_view();g.queue_redraw();await process_frame
@@ -333,7 +349,7 @@ func test_vault_play(g) -> void:
 	use(g,World.SITES[1].at)
 	check(g.talk_id=="debrief" and "emptied" in str(g.talk_lines[2]),"Orrin studies the black core");await read_through(g)
 	check(g.mode=="hub" and not g.model.in_ruin(),"The vault's story ends")
-	use(g,Quests.GATE);check(g.in_vault,"The vault stays open")
+	use(g,Quests.GATE);check(g.in_vault and not g.objective().contains("Orrin"),"The vault stays open, with nothing left to chase")
 	g.dispatch("title")
 	check(not g.in_vault and g.mode=="title","Quitting from below is safe")
 	g.set_process(true)
