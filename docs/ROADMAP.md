@@ -41,7 +41,10 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.2.0 difficulty: owner approved it after learning the attack patterns. Keep it; do not make fights easier.
 - [x] v1.6.1: vault made harder after the owner's playtest: ordered brazier puzzle, Stone Watcher, Hollow Thornback. Vault Sentry approved as is.
 - [x] v1.6.0: "What the Sentinel Kept": thorn wall burned with Fire, explorable vault, brazier puzzle, Vault Sentry, map of further rooms, Orrin scene. Completes B3.
-- [ ] Next: Water. Agree its story beats, place, ability and fights with the owners before building.
+- [x] v1.7.0: Chapter Two, "What the River Remembers": flooded hall with water-level puzzle, Water awakening, companion voice, Tide ability, Tide Warden, first meeting with the man in grey.
+- [ ] Water breakthroughs beyond mastery 40, and Water creatures in the Wilds as a renewable source of Water cores.
+- [ ] Unique creature art for the river enemies, which are recoloured for now.
+- [ ] Next element: agree its story with the owners first.
 - [x] v1.5.0: Sentinel death sequence, Chapter One ending card, rewatch from the terminal, saved play time (optional `played` key).
 - [x] v1.4.0: Fire awakening scene with the researcher's theory, trial and aftermath (start of B3).
 - [x] v1.3.0: playable prologue "The Serpent's Debt" (B1 basics and B2): dialogue, choices, moonmoss, waystone riddle, sneaking glade, egg, pact and assessment.

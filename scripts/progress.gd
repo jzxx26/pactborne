@@ -22,6 +22,13 @@ var affinity_mastery: Dictionary = {}
 var mastery: int:
 	get: return int(affinity_mastery.get("ember", 0))
 	set(value): affinity_mastery["ember"] = clampi(value, 0, int(Affinities.DEFINITIONS["ember"]["max_mastery"]))
+# Water is trained by use up to this first cap; raising it comes later.
+const WATER_CAP = 40
+var water_mastery: int:
+	get: return clampi(int(affinity_mastery.get("water",0)),0,100)
+	set(value): affinity_mastery["water"] = clampi(value,0,100)
+var water: bool:
+	get: return water_mastery>0
 var bond: int = 0
 var training: int = 0
 var victories: int = 0
@@ -62,12 +69,43 @@ func in_ruin() -> bool:
 
 ## The step the player is on now, whichever story it belongs to.
 func story_step() -> String:
-	return prologue if in_prologue() else ruin if in_ruin() else Quests.COMPLETE
+	return prologue if in_prologue() else ruin if in_ruin() else tide if in_tide() else Quests.COMPLETE
 
 func complete_ruin(step: String) -> bool:
 	if not in_ruin() or step!=ruin: return false
 	if step=="gate" and marks.get("v_gate",false)!=true or step=="vault" and marks.get("v_map",false)!=true: return false
 	ruin=Quests.after_ruin(step)
+	return true
+
+## Chapter Two, "What the River Remembers". Follows the vault.
+var tide: String = Quests.TIDE[0].id
+
+func in_tide() -> bool:
+	return stage>=4 and fire and not in_prologue() and ruin==Quests.COMPLETE and tide!=Quests.COMPLETE
+
+func complete_tide(step: String) -> bool:
+	if not in_tide() or step!=tide: return false
+	if step=="sluice" and marks.get("t_gate",false)!=true or step=="drown" and marks.get("t_stranger",false)!=true: return false
+	tide=Quests.after_in(Quests.TIDE,step)
+	return true
+
+## Set a flooded-hall flag once, and only after everything it depends on.
+func tide_mark(key: String) -> bool:
+	if ruin!=Quests.COMPLETE or tide=="call" or not Quests.TIDE_NEEDS.has(key) or marks.get(key,false)==true: return false
+	for need in Quests.TIDE_NEEDS[key]:
+		if marks.get(need,false)!=true: return false
+	marks[key]=true
+	if key=="t_chest":
+		add_item("core_water",2)
+		coins+=40
+	return true
+
+## The water offers itself: no core is spent, and it closes every wound.
+func awaken_water() -> bool:
+	if water or not fire or not tide_mark("t_awake"): return false
+	water_mastery=1
+	injury=0
+	hp=max_hp()
 	return true
 
 ## Set a vault flag once, and only after everything it depends on.
@@ -180,7 +218,7 @@ func save(path: String = SAVE_PATH) -> bool:
 	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played, "ruin": ruin}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played, "ruin": ruin, "tide": tide}
 
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
@@ -257,6 +295,8 @@ func restore_snapshot(data) -> bool:
 	prologue=str(data.get("prologue",Quests.COMPLETE))
 	ruin=str(data.get("ruin",Quests.RUIN[0].id))
 	if ruin!=Quests.COMPLETE and not Quests.RUIN.any(func(s): return s.id==ruin): ruin=Quests.RUIN[0].id
+	tide=str(data.get("tide",Quests.TIDE[0].id))
+	if tide!=Quests.COMPLETE and not Quests.TIDE.any(func(s): return s.id==tide): tide=Quests.TIDE[0].id
 	if Quests.order(prologue)>=Quests.PROLOGUE.size(): prologue=Quests.COMPLETE
 	mastery=mastery
 	var minimum_cap=maxi(20,ceili(mastery/20.0)*20)
@@ -282,7 +322,19 @@ func mastery_note(gained: int, casts: int) -> String:
 	if casts<=0: return "No Fire mastery: hit with Ember during a fight to train it."
 	return ""
 
-func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
+func practice_water(tides: int, points: int) -> int:
+	var before=water_mastery
+	if water and tides>0: water_mastery=maxi(before,mini(WATER_CAP,before+tides*points))
+	return water_mastery-before
+
+func reward(kind: String, won: bool, remaining_hp: int, casts: int, tides: int = 0) -> String:
+	var note=_reward(kind,won,remaining_hp,casts)
+	if won:
+		var gained=practice_water(tides,2 if kind=="Training" else 3)
+		if gained>0: note+=("  " if note.contains("\n") or kind=="Training" else "\n")+"Water mastery +%d (%d/%d)." % [gained,water_mastery,WATER_CAP]
+	return note
+
+func _reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	var starting_mastery=mastery
 	if kind == "Training":
 		if won:
@@ -299,6 +351,8 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	victories += 1
 	var gain = 3 if kind == "Ember Sentinel" else 1
 	var core_id = "core_ember" if kind in ["Ember Sentinel","Cinderback","Vault Sentry","Stone Watcher"] else "core_earth"
+	if kind in ["Drowned Husk","Silt Stalker","Tide Warden"]: core_id="core_water"
+	if kind=="Tide Warden": gain=3
 	# A hollow beast has nothing left to give.
 	if kind=="Hollow Thornback": gain=0
 	if gain>0: add_item(core_id,gain)
@@ -308,7 +362,7 @@ func reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	coins += 18 if kind == "Ember Sentinel" else 12
 	if has_companion(): bond += 8
 	practice(casts,3)
-	if kind == "Ember Sentinel": stage = 4
+	if kind == "Ember Sentinel": stage = maxi(stage,4)
 	elif stage < 3: stage = 3
 	return ("%s · +%d coins%s · +1 twig%s\n" % ["No core left to take" if gain==0 else "+%d %s%s" % [gain,Items.item_name(core_id),"" if gain==1 else "s"],18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 

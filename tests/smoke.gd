@@ -354,7 +354,144 @@ func test_vault_play(g) -> void:
 	check(not g.in_vault and g.mode=="title","Quitting from below is safe")
 	g.set_process(true)
 
+const Drowned = preload("res://scripts/drowned.gd")
+
+func reach_from(v,start:Vector2) -> Dictionary:
+	var solid=v.blockers();var seen={};var queue=[start]
+	while not queue.is_empty():
+		var at=queue.pop_back()
+		if seen.has(at) or not v.open_at(at,solid): continue
+		seen[at]=true
+		for d in [Vector2(15,0),Vector2(-15,0),Vector2(0,15),Vector2(0,-15)]: queue.append(at+d)
+	return seen
+
+func usable_in(v,seen:Dictionary) -> Array:
+	var ids=[]
+	for place in v.places():
+		for at in seen:
+			if at.distance_to(place.at)<70 and v.near(at).get("id","")==place.id:
+				ids.append(place.id)
+				break
+	return ids
+
+func test_tide_rules() -> void:
+	var p=Progress.new();p.stage=4;p.mastery=60
+	check(not p.in_tide() and not p.tide_mark("t_gate"),"The river waits until the vault's story is told")
+	p.ruin=Quests.COMPLETE
+	check(p.in_tide() and not p.tide_mark("t_gate") and p.complete_tide("call"),"Orrin opens Chapter Two")
+	check(not p.complete_tide("sluice") and p.tide_mark("t_gate") and p.complete_tide("sluice"),"The drain must be opened")
+	check(not p.tide_mark("t_seal1") and p.tide_mark("t_husk") and p.tide_mark("t_seal1") and not p.awaken_water(),"Water needs both seals")
+	p.tide_mark("t_stalker");p.tide_mark("t_seal2");p.hp=12;p.injury=3
+	check(p.awaken_water() and p.water and p.hp==p.max_hp() and p.injury==0 and not p.awaken_water(),"Water awakens once and heals every wound")
+	check(not p.tide_mark("t_stranger") and not p.complete_tide("drown"),"The Warden comes before the stranger")
+	var copy=Progress.from_code(p.to_code())
+	check(copy.water_mastery==1 and copy.tide=="drown" and copy.marks.t_awake==true and copy.mastery==60,"Water and Chapter Two survive saving")
+	copy.restore_snapshot({"version":2,"stage":4,"ruin":"done","affinity_mastery":{"ember":100}})
+	check(copy.in_tide() and copy.tide=="call" and not copy.water,"Finished vaults lead into Chapter Two")
+	check("Water mastery +6" in p.reward("Thornback",true,80,0,2) and p.water_mastery==7,"Landing Tide in a won fight trains Water")
+	p.water_mastery=39;p.reward("Thornback",true,80,0,9)
+	check(p.water_mastery==Progress.WATER_CAP,"Water stops at its first cap")
+
+func test_tide_combat() -> void:
+	var p=Progress.new();p.stage=4;p.mastery=60
+	var d=Duel.new(p,"Thornback");d.tide()
+	check(d.tides==0 and d.stamina==100,"Tide does nothing before Water awakens")
+	p.water_mastery=1
+	d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=620;d.hp=50;d.tide()
+	check(d.tides==1 and d.hp>50 and d.slow>0 and d.tide_cd>0 and d.enemy_hp<d.enemy_max,"Tide hurts, slows and mends a little")
+	var used=d.stamina;d.tide();check(d.stamina==used and d.tides==1,"Tide has a cooldown")
+	var plain=Duel.new(p,"Thornback");plain.player_x=500;plain.enemy_x=590
+	d.enemy_x=590;d.hp=100
+	for x in [d,plain]: x._wind_up("light")
+	for i in range(20):
+		d.step(1.0/60);plain.step(1.0/60)
+	check(d.warning>plain.warning+.08,"A slowed enemy takes longer to strike")
+	var w=Duel.new(p,"Tide Warden");w.player_x=500;w.enemy_x=640
+	var full=w.enemy_hp;w.command();var weak=full-w.enemy_hp
+	check(w.shell==2 and weak<14,"Fire alone cannot get through the shell")
+	w.stamina=100;w.tide();w.tide_cd=0;w.stamina=100;w.tide()
+	check(w.shell==0 and w.recovering>0 and w.warning==0,"Two waves break the shell and open the Warden")
+	full=w.enemy_hp;w.spell_cd=0;w.stamina=100;w.command()
+	check(full-w.enemy_hp>weak*3,"Fire bites once the shell is gone")
+	w.player_x=100;w.enemy_x=1100;w.recovering=0
+	for i in range(60*9):
+		w.warning=0;w.timer=1.0;w.enemy_x=1100;w.step(1.0/60)
+	check(w.shell==2,"The shell grows back")
+	w.enemy_hp=w.enemy_max*.5;w.step(.01)
+	check(w.enraged and w.shell==3,"At half health the shell thickens")
+	check(Duel.TUNING["Tide Warden"].light==.57,"The surge never leaks into the next fight")
+
+func test_drowned_hall() -> void:
+	var v=Drowned.new()
+	var start=Vector2(870,1690)
+	v.marks={};v.refresh()
+	var low=usable_in(v,reach_from(v,start))
+	check("wheel0" in low and "husk" in low and "exit" in low and not "wheel1" in low and not "chest" in low and not "stalker" in low,"Low water opens the eastern way only: "+str(low))
+	v.marks={"t_high":true};v.refresh()
+	var up=usable_in(v,reach_from(v,start))
+	check("wheel1" in up and "chest" in up and not "husk" in up and not "stalker" in up and not "pool" in up,"High water floats the rafts north: "+str(up))
+	v.marks={};v.refresh()
+	var north=usable_in(v,reach_from(v,Vector2(870,810)))
+	check("stalker" in north and "wheel1" in north and not "wheel0" in north,"Draining from the north opens the western way: "+str(north))
+	v.marks={"t_husk":true};v.refresh();check("seal0" in usable_in(v,reach_from(v,start)),"The first seal can be reached")
+	v.marks={"t_stalker":true};v.refresh();check("seal1" in usable_in(v,reach_from(v,Vector2(870,810))),"The second seal can be reached")
+	v.marks={"t_high":true,"t_seal1":true,"t_seal2":true};v.refresh()
+	check("pool" in usable_in(v,reach_from(v,start)),"Both seals open the way to the basin")
+	v.marks={"t_high":true,"t_seal1":true,"t_seal2":true,"t_awake":true};v.refresh()
+	check("warden" in usable_in(v,reach_from(v,start)),"The Warden can be faced again after a loss")
+	v.marks={};v.level=.5
+	var still=usable_in(v,reach_from(v,start))
+	check(not "husk" in still and not "wheel1" in still and "wheel0" in still,"Nobody crosses while the water is moving")
+
+func test_tide_play(g) -> void:
+	g.model=Progress.new();g.model.set_name("player","Jason");g.model.set_name("beast","Vesper")
+	g.model.mastery=60;g.model.stage=4;g.model.ruin="done";g.model.bond=50;g.world=World.new();g.in_vault=false
+	g.set_process(false)
+	use(g,World.SITES[1].at);check(g.talk_id=="call","Orrin starts Chapter Two");await read_through(g)
+	use(g,Quests.SLUICE);check(g.talk_id=="open_drain","The drain opens");await read_through(g)
+	use(g,Quests.SLUICE);await read_through(g)
+	check(g.mode=="vault" and g.below=="tide" and g.model.tide=="drown","The drain leads under the river")
+	var act=func(id):
+		g.mode="vault"
+		for place in g.vault.places():
+			if place.id==id: g.interact_vault(place)
+	act.call("wheel0");check(g.model.marks.t_high==true and g.vault.moving(),"A wheel raises the water")
+	act.call("wheel0");check(g.model.marks.t_high==true,"The wheel waits for the water")
+	for i in range(4): g.vault.step(1.0)
+	act.call("chest");check(g.model.count_item("core_water")==2,"The chest holds Water cores")
+	act.call("husk");check(g.round_kind=="Drowned Husk","The husk fights");g.queue_redraw();await process_frame;win(g)
+	act.call("seal0")
+	act.call("pool");check(g.mode=="vault","The basin sleeps until both seals wake")
+	act.call("stalker");win(g);act.call("seal1")
+	for i in range(4): g.vault.step(1.0)
+	act.call("pool");check(g.talk_id=="basin","The basin calls");await read_through(g,1)
+	check(g.mode=="awakening" and g.model.water and g.awaken_kind=="water","Water awakens")
+	for age in [.3,1.6,2.5,2.7,4.0]:
+		g.awaken_age=age;g.queue_redraw();await process_frame
+	g.dispatch("return")
+	check(g.talk_id=="words" and "I checked" in str(g.talk_lines),"Vesper speaks, and remembers how it was done");await read_through(g)
+	check(g.mode=="fight" and g.round_kind=="Tide Warden" and g.duel.water,"The Tide Warden rises")
+	g.duel.enemy_x=g.duel.player_x+150;g.dispatch("tide");check(g.duel.shell==1,"The Tide button strips the shell")
+	g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return")
+	check(g.mode=="hub" and g.model.water,"Losing to the Warden keeps Water")
+	g.model.hp=100;use(g,Quests.SLUICE);act.call("warden");check(g.mode=="fight","The Warden can be fought again");win(g)
+	g.mode="vault";g.hero=Vector2(870,400);g._process(.01)
+	check(g.talk_id=="grey","The man in grey appears");await read_through(g)
+	check(g.model.tide=="ashore" and g.mode=="vault","He leaves them standing")
+	act.call("exit");use(g,World.SITES[1].at)
+	check(g.talk_id=="ashore","Orrin hears about the first word");await read_through(g)
+	check(not g.model.in_tide() and g.mode=="hub","Chapter Two ends")
+	g.toast_time=0.0;g.bark="";g.bark_time=.01;g.advance_barks(.1)
+	check(not g.bark.is_empty(),"Vesper talks while walking");g.queue_redraw();await process_frame
+	for mode in ["terminal","inventory","settings","controls"]:
+		g.mode=mode;g.queue_redraw();await process_frame
+	g.mode="hub";g.bark="";g.set_process(true)
+
 func run_tests() -> void:
+	test_tide_rules()
+	test_tide_combat()
+	test_drowned_hall()
 	test_vault_rules()
 	test_prologue_rules()
 	test_tempo()
@@ -710,6 +847,7 @@ func run_tests() -> void:
 	await test_prologue_play(g)
 	await test_finale(g)
 	await test_vault_play(g)
+	await test_tide_play(g)
 	g.model=economy
 	g.mode="heal"
 	economy.hp=50

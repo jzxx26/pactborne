@@ -419,3 +419,19 @@ save_loop("title", title(), .085, tilt=True)
 save_loop("battle", battle(), .120, tilt=True)
 save_loop("river", river(), .10, 2)
 save_loop("forest", forest(), .07, 2)
+
+
+def water_effects():
+    d = .95
+    wash = filt(noise(d), "bandpass", [240, 2600]) * bump(d, .30, .20) * 1.4 + filt(noise(d), "bandpass", [1800, 7500]) * bump(d, .42, .20) * .55
+    drops = np.zeros(int(d * SR))
+    for _ in range(16):
+        i = int(rng.uniform(.25, .82) * SR)
+        c = sweep(rng.uniform(420, 900), rng.uniform(1100, 1900), .05) * env(.05, .002, .014)
+        drops[i:i + len(c)] += c[:len(drops) - i] * rng.uniform(.2, .6)
+    save_wav("tide_cast", room(np.tanh(mix(wash, sweep(110, 210, d) * bump(d, .28, .16) * .6, drops) * 1.2), .6, .25), .7)
+    save_wav("tide_hit", np.tanh(mix(punch(170, 58, .5, .12) * 1.3, filt(noise(.7), "bandpass", [300, 3800]) * env(.7, .006, .17), delay(drops[:int(.5 * SR)], .05)) * 1.2), .78)
+    save_wav("wheel", mix(filt(sum(np.sign(np.sin(2 * np.pi * np.cumsum(30 + 16 * t(1.1) + 7 * np.sin(13 * t(1.1))) / SR)) * a for a in (1,)), "bandpass", [260, 1300]) * np.sin(np.pi * t(1.1) / 1.1) * .7, delay(clang([330, 610, 990], .4, 16), .95)), .5)
+
+
+water_effects()

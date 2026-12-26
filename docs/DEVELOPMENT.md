@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `1.6.1`, version code 24 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.7.0`, version code 25 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -109,6 +109,13 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - `sound.gd` owns playback: a 12-voice effects pool, cross-faded loops chosen by `SCENES`, and `listen(duel)`, which reads combat changes without altering them. Add a screen to `SCENES` or it defaults to the exploration song.
 - River volume follows the hero's distance to it. Footsteps use `world.surface()`.
 - Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.
+
+### Chapter Two: Water (v1.7.0)
+- Story steps are `Quests.TIDE`, stored in `progress.tide` (optional save key). Flags use the `t_` prefix; `tide_mark()` enforces `Quests.TIDE_NEEDS`.
+- `scripts/drowned.gd` extends `vault.gd`. One flag, `t_high`, is the water level of the whole hall. Sunken floors and stairs are walkable when low, rafts when high, and nothing in between. Ledges can only be crossed by stairs. The smoke suite flood-fills both levels.
+- `affinity_mastery.water` is Water mastery, trained by landing Tide in won fights, capped at `WATER_CAP` (40) until a breakthrough system for it exists.
+- Combat: `Duel.tide()` slows, heals a little and strips `shell` layers. Only the Tide Warden has a shell; `fire_factor()` holds what water does to fire.
+- Companion remarks while exploring are `Quests.BARKS`; they start after Chapter Two ends.
 
 ### The buried vault (v1.6.0)
 - `scripts/vault.gd` is a second explorable place with the same movement interface as `world.gd`. `game.gd` picks one through `area()`. Below ground `hero` holds vault coordinates and `surface_spot` keeps the position above; saves always store the surface position.

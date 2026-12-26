@@ -3,7 +3,7 @@
 
 Original artwork drawn from code to match the explorer's outlined, softly
 shaded pixel style. Needs numpy and opencv-python. Cells are 160x264 with the
-feet at (80, 254); order: Maren, Ivara, researcher.
+feet at (80, 254); order: Maren, Ivara, researcher, stranger.
 """
 import pathlib
 import cv2
@@ -249,9 +249,43 @@ def researcher():
     return f.image()
 
 
+def stranger():
+    f = Figure()
+    skin = "#c9a58c"
+    boots(f, "#2b2a30")
+    coat = f.shape([(56, 102), (104, 102), (112, 150), (120, 200), (126, 244), (104, 249), (86, 214), (80, 180), (74, 214), (56, 249), (34, 244), (40, 200), (48, 150)], "#6d717b")
+    folds(f, coat, "#3a3d47", [58, 67, 94, 103], 140, 246, 1.5)
+    f.shape([(68, 106), (92, 106), (89, 176), (80, 184), (71, 176)], "#34323c")
+    for y in (124, 140, 156):
+        f.oval(80, y, 2.2, 2.2, "#aeb2ba", outline=False)
+    for s in (-1, 1):
+        x = 80 + s * 32
+        f.shape([(80 + s * 20, 104), (x + s * 5, 113), (x + s * 8, 146), (x + s * 5, 174), (x - s * 7, 174), (x - s * 8, 142), (80 + s * 18, 124)], "#7b7f89")
+        f.shape([(x - s * 8, 166), (x + s * 7, 164), (x + s * 6, 178), (x - s * 7, 179)], "#3f424c")
+        f.oval(x, 184, 6, 7, "#2f2d34", depth=.3)
+    # A shuttered lamp in the left hand, and spent cores on a chain.
+    f.line([(48, 186), (48, 194)], "#17121a", 3)
+    f.shape([(38, 194), (58, 194), (60, 222), (36, 222)], "#4b4037", curve=False)
+    f.shape([(42, 199), (54, 199), (55, 217), (41, 217)], "#bfe6e0", curve=False, depth=.5)
+    f.line([(48, 199), (48, 217)], "#4b4037", 1.6)
+    f.line([(62, 150), (80, 158), (98, 150)], "#a3a7b0", 1.6)
+    for x, y in ((68, 157), (80, 162), (92, 157)):
+        f.shape([(x, y - 5), (x + 4, y), (x, y + 6), (x - 4, y)], "#201e28", curve=False, depth=.9)
+    f.shape([(52, 98), (80, 112), (108, 98), (112, 90), (104, 84), (80, 96), (56, 84), (48, 90)], "#565a64")
+    f.shape([(73, 92), (87, 92), (87, 104), (80, 109), (73, 104)], skin, depth=.2)
+    face(f, skin, "#8fa3a0", "#5a5250", kind=.6)
+    hair = f.shape([(53, 74), (50, 56), (60, 40), (80, 33), (102, 40), (111, 56), (107, 76), (104, 60), (94, 51), (78, 55), (62, 52), (57, 64)], "#a49a8c", depth=.4)
+    strands(f, hair, "#6d655b", [[(80, 35), (66, 42), (56, 60)], [(86, 35), (98, 44), (107, 62)], [(82, 35), (78, 46), (70, 52)]], "#cfc7ba")
+    # Wide-brimmed hat, low over the eyes.
+    f.shape([(28, 52), (54, 45), (80, 43), (106, 45), (132, 52), (110, 60), (80, 62), (50, 60)], "#4d5059", depth=.4)
+    f.shape([(54, 48), (58, 26), (70, 18), (90, 18), (102, 26), (106, 48), (80, 53)], "#5a5e68", depth=.45)
+    f.line([(55, 45), (80, 50), (105, 45)], "#2c2b33", 4)
+    return f.image()
+
+
 if __name__ == "__main__":
-    sheet = np.zeros((H, W * 3, 4), np.uint8)
-    for i, make in enumerate((maren, ivara, researcher)):
+    sheet = np.zeros((H, W * 4, 4), np.uint8)
+    for i, make in enumerate((maren, ivara, researcher, stranger)):
         sheet[:, i * W:(i + 1) * W] = make()
     cv2.imwrite(str(OUT), sheet, [cv2.IMWRITE_WEBP_QUALITY, 101])
     print(OUT, OUT.stat().st_size)

@@ -33,6 +33,11 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 - A Thornback without a core still moves and fights in the last room. Orrin does not know how that is possible.
 - Someone camped inside recently without cutting the thorns, and left a crate of emptied, blackened cores. How they got in, and who they are, is deliberately unanswered.
 
+## Chapter Two, implemented in v1.7.0
+- Approved: the companion speaks after Water, in a **childlike, blunt** voice. First word: "Wet." Only the player hears it.
+- Open to revision: the drowned hall beneath the bridge; the **Tide Warden**; the **man in grey** (unnamed), one of a group that empties cores and ruins beasts trying to give one animal several affinities. He wants the companion to finish awakening the rooms.
+- The companion learns what a hollow beast is, and that being empty was "room", not something taken from it.
+
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
 Playable since v1.3.0. The original v0.2 intro told the rescue in four story panels, kept as the short version for replays. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.

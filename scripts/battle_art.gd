@@ -9,7 +9,9 @@ const GOLD = Color("#ffd98f")
 const FIRE = Color("#ff9b52")
 const MINT = Color("#8ee6df")
 const HERO_SCALE = .60
-const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel","Vault Sentry":"construct","Stone Watcher":"construct"}
+const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel","Vault Sentry":"construct","Stone Watcher":"construct","Drowned Husk":"cinderback","Tide Warden":"sentinel"}
+const WATER = Color("#8fdcf2")
+const WATER_KINDS = ["Drowned Husk","Silt Stalker","Tide Warden"]
 ## Cool moonlight multiplies the daylight sprites into the arena painting.
 const MOON = Color(.90,.96,1.06)
 ## Shake transform shared by every rig drawn in the current frame.
@@ -209,7 +211,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		return
 	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
-	var size=.86 if boss else (.76 if d.kind in ["Elder Thornback","Vault Sentry"] else .70 if d.kind in ["Stone Watcher","Hollow Thornback"] else .60)
+	var size=.86 if boss else (.76 if d.kind in ["Elder Thornback","Vault Sentry"] else .82 if d.kind=="Tide Warden" else .70 if d.kind in ["Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker"] else .60)
 	var pose=Rig.beast_idle(t)
 	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
 	var prep=0.0
@@ -264,6 +266,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		pose.head-=.16*jolt
 	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
 	if d.kind in ["Vault Sentry","Stone Watcher"]: tint*=Color(.80,.90,1.06)
+	if d.kind in WATER_KINDS: tint*={"Drowned Husk":Color(.52,.78,.84),"Silt Stalker":Color(.62,.92,.98),"Tide Warden":Color(.50,.82,.96)}[d.kind]
 	if d.kind=="Hollow Thornback": tint*=Color(.46,.42,.60)
 	if d.kind=="Elder Thornback": tint*=Color(.88,.82,.92)
 	if d.result==1:
@@ -278,6 +281,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	var eye=Rig.beast(c,BEAST_NAMES.get(d.kind,"thornback"),p+offset,size,face,pose,t,tint,frame)
 	if d.result!=1:
 		var glow=Color("#ffb05a") if not d.kind in ["Thornback","Elder Thornback","Hollow Thornback"] else Color("#c9f07a")
+		if d.kind in WATER_KINDS: glow=Color("#8cf0ff")
 		if d.kind=="Hollow Thornback": glow=Color("#b18cff")
 		if d.kind in ["Vault Sentry","Stone Watcher"]: glow=Color("#7ad0ff")
 		if d.warning>0: glow=Color("#ff4a30") if d.heavy else Color("#ffb64a")
@@ -301,6 +305,7 @@ static func _dissolve(c:CanvasItem,p:Vector2,boss:bool,age:float) -> void:
 static func companion(c:CanvasItem,p:Vector2,f:float,d,t:float) -> Vector2:
 	if not d.companion: return p
 	var power=0.0
+	if d.water and d.tide_cast>0: power=sin(clampf(d.tide_cast/.60,0,1)*PI)*.8
 	if d.fire and d.cast>0: power=sin(clampf(d.cast/.45,0,1)*PI)
 	var mouth=Rig.snake(c,p+Vector2(-92*f,4),.42 if d.fire else .36,f,d.fire,t,2.0 if d.player_moving else 1.0,power,MOON,frame)
 	if d.fire and d.cast>0:
@@ -328,19 +333,72 @@ static func fire_stream(c:CanvasItem,mouth:Vector2,d) -> void:
 			var far=(.33-d.cast)*260.0*(.6+.4*sin(i*5.0))
 			c.draw_circle(target+dir*far+Vector2(0,far*far*.004),2.6*alpha,Color(1,.80,.40,alpha))
 
+## A wave that rises beside the player and breaks over its target.
+static func tide_wave(c:CanvasItem,d,t:float) -> void:
+	if d.tide_cast<=0: return
+	var u:float=1.0-d.tide_cast/.60
+	var f:float=signf(d.tide_target-d.player_x) if absf(d.tide_target-d.player_x)>1 else 1.0
+	var front:float=lerpf(d.player_x+f*20,d.tide_target+f*36,smoothstep(0.0,.62,u))
+	var tall:float=178.0*pow(sin(clampf(u*1.08,0,1)*PI),.7)
+	var alpha:float=1.0-smoothstep(.74,1.0,u)
+	if tall<4.0: return
+	glow(c,Vector2(front-f*50,554-tall*.5),440,Color(.30,.78,1.0,.40*alpha))
+	# Built from upright slices, so the shape can never fold over itself.
+	for layer in range(3):
+		var back:float=[260.0,190.0,120.0][layer]
+		var high:float=tall*[1.0,.78,.50][layer]
+		var tops=PackedVector2Array()
+		for i in range(19):
+			var k=i/18.0
+			var lift=high*(pow(k,1.5) if k<.86 else pow(.86,1.5)*(1.0-smoothstep(.86,1.0,k)*.55))
+			tops.append(Vector2(front-f*back*(1.0-k)+f*k*k*16,554-lift-sin(t*15.0+i*.9+layer)*3.0))
+		var col:Color=[Color("#12465f"),Color("#2b86a8"),Color("#7fd2ea")][layer]
+		for i in range(18):
+			c.draw_polygon(PackedVector2Array([tops[i],tops[i+1],Vector2(tops[i+1].x,556),Vector2(tops[i].x,556)]),PackedColorArray([Color(col.lightened(.18),.86*alpha),Color(col.lightened(.18),.86*alpha),Color(col,.60*alpha),Color(col,.60*alpha)]))
+		c.draw_polyline(tops,Color(.92,1.0,1.0,[.95,.45,.30][layer]*alpha),[5.0,2.5,2.0][layer],true)
+	# The lip curls over, throwing foam ahead of it.
+	for i in range(34):
+		var k=fposmod(i*.618+t*1.9,1.0)
+		var at=Vector2(front+f*(-26+k*86),554-tall*(.86-k*k*.80)+sin(i*2.3)*13)
+		c.draw_circle(at,(2.2+i%4*1.5)*(1.0-k*.4),Color(.94,1.0,1.0,.9*alpha*(1.0-k*.7)))
+
+## Rings of river water, one for each layer still standing.
+static func shell(c:CanvasItem,p:Vector2,d,t:float) -> void:
+	if d.result!=0: return
+	if d.slow>0:
+		for i in range(12):
+			var u=fposmod(t*.9+i*.083,1.0)
+			c.draw_circle(p+Vector2(sin(i*4.4)*92,-150+u*150),2.4*(1-u*.5),Color(WATER,.75*(1-u)*clampf(d.slow,0,1)))
+		c.draw_arc(p+Vector2(0,-2),84,PI,TAU,30,Color(WATER,.25*clampf(d.slow,0,1)),5,true)
+	if d.shell<=0: return
+	var middle=p+Vector2(0,-88)
+	glow(c,middle,430,Color(.25,.70,1.0,.24+.04*sin(t*2.2)))
+	for layer in range(d.shell):
+		var wide=Vector2(158+layer*17,112+layer*13)
+		var line=PackedVector2Array()
+		for i in range(49):
+			var a=i*TAU/48.0
+			line.append(middle+Vector2(cos(a)*wide.x,sin(a)*wide.y)*(1.0+.022*sin(a*5.0+t*(3.0+layer)+layer*2)))
+		if layer==0: c.draw_colored_polygon(line.slice(0,48),Color(.30,.72,.92,.15))
+		c.draw_polyline(line,Color(.55,.88,1.0,.42),8,true)
+		c.draw_polyline(line,Color(.92,1.0,1.0,.80),2.4,true)
+		for i in range(5):
+			var a=t*(.9+layer*.3)*(1 if layer%2 else -1)+i*TAU/5.0
+			c.draw_circle(middle+Vector2(cos(a)*wide.x,sin(a)*wide.y),5.5,Color(.86,.98,1.0,.9))
+
 ## Camera kick derived from recent impacts, so replaying state is identical.
 static func shake(d) -> Vector2:
 	var power=0.0
 	for event in d.effects:
 		if event.age>.26: continue
-		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0,"ignite":16.0}.get(event.kind,0.0)
+		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0,"ignite":16.0,"tide":7.0,"shell_break":14.0,"shell_up":7.0}.get(event.kind,0.0)
 		power=maxf(power,strength*pow(1.0-event.age/.26,2.0))
 	var wobble:float=d.effects[-1].age*95.0 if not d.effects.is_empty() else 0.0
 	return Vector2(sin(wobble),cos(wobble*1.37)*.6)*power
 
 ## Seconds to freeze the presentation and simulation together on contact.
 static func hit_stop(kind_id:String) -> float:
-	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10}.get(kind_id,0.0)
+	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10,"tide":.05,"shell_break":.12}.get(kind_id,0.0)
 
 static func warning_ground(c:CanvasItem,d) -> void:
 	if d.warning<=0 or d.result!=0:return
@@ -365,7 +423,7 @@ static func effects(c:CanvasItem,d) -> void:
 		var x:float=event.x
 		var pos=Vector2(x,474)
 		var kind:String=event.kind
-		var color:Color=FIRE if kind in ["fire","hurt"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
+		var color:Color=WATER if kind=="tide" else FIRE if kind in ["fire","hurt"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
 		if kind=="enemy_swing":
 			if age<.28:
 				# Three raking claw marks, plus a ground burst for heavy slams.
@@ -387,6 +445,16 @@ static func effects(c:CanvasItem,d) -> void:
 						var side=-1.0 if i%2 else 1.0
 						var v=Vector2(event.face*70+side*(18+i*9)*(.4+age*4.0),-sin(age/.28*PI)*(10+i*5%31))
 						glow(c,Vector2(x,550)+v,26+age*50,Color(.72,.62,.48,.50*fade))
+			continue
+		if kind in ["shell_break","shell_up"]:
+			var breaking:bool=kind=="shell_break"
+			var ease_out=1.0-pow(1.0-clampf(age/.82,0,1),2.4)
+			var grow=ease_out if breaking else 1.0-ease_out
+			glow(c,Vector2(x,460),260+grow*420,Color(.35,.80,1.0,.55*a))
+			for i in range(3): c.draw_arc(Vector2(x,460),110+grow*(230+i*46),0,TAU,64,Color(.75,.96,1.0,a*[.9,.5,.25][i]),[6.0,3.5,2.0][i],true)
+			for i in range(30):
+				var dir=Vector2.from_angle(i*2.399)
+				c.draw_circle(Vector2(x,460)+dir*(120+grow*(150+i%5*44))+Vector2(0,age*age*190 if breaking else 0.0),(3.0+i%4*1.6)*a,Color(.85,.98,1.0,a))
 			continue
 		if kind=="ignite":
 			var wave=smoothstep(0.0,.82,age)
