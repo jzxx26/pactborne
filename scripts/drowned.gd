@@ -46,6 +46,19 @@ static func _in(list: Array, p: Vector2) -> bool:
 
 ## "." dry stone, "l" sunken floor, "s" stairs down, "r" raft lane, "" rock.
 func kind_at(p: Vector2) -> String:
+	# The layout never changes, so each cell is worked out only once.
+	if kinds.is_empty(): _survey()
+	var x = floori(p.x/CELL)
+	var y = floori(p.y/CELL)
+	return kinds[y*29+x] if x>=0 and y>=0 and x<29 and y<31 else ""
+
+var kinds: PackedStringArray = PackedStringArray()
+
+func _survey() -> void:
+	for y in range(31):
+		for x in range(29): kinds.append(_kind_of((Vector2(x,y)+Vector2(.5,.5))*CELL))
+
+func _kind_of(p: Vector2) -> String:
 	if _in(STAIRS,p): return "s"
 	if _in(RAFTS,p): return "r"
 	if _in(HALL,p): return "."
@@ -60,14 +73,14 @@ func cell_tone(x: int, y: int) -> Color:
 	return Color(.52,.66,.70) if kind!="s" else Color(.74,.82,.84)
 
 func open_at(p: Vector2, solid: Array[Rect2]) -> bool:
-	var kinds = {}
-	for corner in [Vector2(-13,-10),Vector2(13,-10),Vector2(-13,6),Vector2(13,6)]: kinds[kind_at(p+corner)] = true
-	if kinds.has(""): return false
+	var under = {}
+	for corner in [Vector2(-13,-10),Vector2(13,-10),Vector2(-13,6),Vector2(13,6)]: under[kind_at(p+corner)] = true
+	if under.has(""): return false
 	# Mid-change nobody steps off the stone they are on.
-	if (kinds.has("l") or kinds.has("s")) and level>.05: return false
-	if kinds.has("r") and level<.95: return false
+	if (under.has("l") or under.has("s")) and level>.05: return false
+	if under.has("r") and level<.95: return false
 	# A ledge can only be crossed by its stairs.
-	if kinds.has("l") and kinds.has("."): return false
+	if under.has("l") and under.has("."): return false
 	for block in solid:
 		if block.grow(11).has_point(p): return false
 	return true
@@ -109,10 +122,21 @@ func places() -> Array[Dictionary]:
 	elif not has("t_warden"): add.call("warden",POOL+Vector2(0,44),"Tide Warden","The water stands up.","Fight","sword")
 	return list
 
+## The glowing moss, remembered at every point of the grid it is asked about.
+var moss_light: Dictionary = {}
+
+func fixed_light(p: Vector2) -> Color:
+	if moss_light.has(p): return moss_light[p]
+	var sum = Color(0,0,0)
+	for mote in MOTES:
+		var u = 1.0-p.distance_squared_to(mote)/72900.0
+		if u>0.0: sum += Color(.16,.52,.60)*(u*u)
+	if fmod(p.x,30.0)==0.0 and fmod(p.y,30.0)==0.0: moss_light[p] = sum
+	return sum
+
 func _gather_lights(companion: Vector2, hero: Vector2) -> void:
 	var beat = 1.0+.05*sin(clock*7.3)+.04*sin(clock*12.1)
 	lights = [[companion,350.0*beat,Color(1.0,.62,.34)*.95],[hero,200.0,Color(.30,.34,.42)]]
-	for i in range(MOTES.size()): lights.append([MOTES[i],270.0+18.0*sin(clock*1.3+i),Color(.16,.52,.60)])
 	for i in range(2):
 		if has("t_seal%d" % (i+1)): lights.append([SEALS[i],330.0,Color(.30,.75,.90)*.8])
 	if seals()==2: lights.append([POOL,430.0,Color(.30,.70,.88)*(.7+.1*sin(clock*1.7))])
@@ -124,11 +148,17 @@ func _draw_murals(c: CanvasItem, view: Rect2) -> void:
 func _draw_under(c: CanvasItem, view: Rect2, t: float, glow: Texture2D) -> void:
 	var wall: Rect2 = PARTS.wall
 	var low = 1.0-level
+	var wide_view = view.grow(70)
+	var points = PackedVector2Array()
+	var uvs = PackedVector2Array()
+	var colors = PackedColorArray()
+	var index = PackedInt32Array()
+	var sheet = Terrain.get_size()
 	for area in SUNK+STAIRS:
 		for x in range(int(area.position.x),int(area.end.x)):
 			for y in range(int(area.position.y),int(area.end.y)):
 				var cell = Rect2(Vector2(x,y)*CELL,Vector2(CELL,CELL))
-				if not view.grow(70).intersects(cell): continue
+				if not wide_view.intersects(cell): continue
 				var tone = light(cell.get_center())
 				var above = kind_at(cell.get_center()-Vector2(0,CELL))
 				var kind = kind_at(cell.get_center())
@@ -143,13 +173,16 @@ func _draw_under(c: CanvasItem, view: Rect2, t: float, glow: Texture2D) -> void:
 					c.draw_texture_rect_region(TEX,Rect2(cell.position,Vector2(CELL,34)),Rect2(wall.position+Vector2(wall.size.x/3.0*(x%3),28),Vector2(wall.size.x/3.0,60)),tone*Color(.62,.72,.76)*Color(1,1,1,low))
 					c.draw_rect(Rect2(cell.position,Vector2(CELL,3)),Color(.70,.78,.80,low)*tone)
 				if level>.01:
-					var src = Woodland.terrain_patch_region(3,Rect2(cell.position+Vector2(fposmod(t*9.0,60.0),0),cell.size))
-					# One terrain tile holds whole cells, so shifts never leave it.
-					src.position = Woodland.terrain_region(3).position+Vector2((x%2)*300.0+fposmod(t*7.0,26.0),(y%2)*300.0+8.0+7.0*sin(t*.5))
-					src.size = Vector2(290,290)
 					c.draw_rect(cell,Color(.03,.13,.18,.80*level))
-					c.draw_texture_rect_region(Terrain,cell,src,Color(tone.r*.9+.10,tone.g*1.0+.18,tone.b*1.0+.22,.66*level))
+					var src = Woodland.terrain_region(3).position+Vector2((x%2)*300.0+fposmod(t*7.0,26.0),(y%2)*300.0+8.0+7.0*sin(t*.5))
+					var n = points.size()
+					for corner in [Vector2.ZERO,Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
+						points.append(cell.position+corner*CELL)
+						uvs.append((src+corner*290.0)/sheet)
+						colors.append(Color(tone.r*.9+.10,tone.g+.18,tone.b+.22,.66*level))
+					index.append_array([n,n+1,n+2,n,n+2,n+3])
 					if above==".": c.draw_line(cell.position+Vector2(0,4+sin(t*2.0+x)*2),cell.position+Vector2(CELL,4+sin(t*2.0+x+1)*2),Color(.80,.95,1.0,.40*level),2.5,true)
+	if points.size()>0: RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),index,points,colors,uvs,PackedInt32Array(),PackedFloat32Array(),Terrain.get_rid())
 	for area in RAFTS:
 		for x in range(int(area.position.x),int(area.end.x)):
 			for y in range(int(area.position.y),int(area.end.y)):

@@ -180,8 +180,11 @@ func _gather_lights(companion: Vector2, hero: Vector2) -> void:
 	for key in burns:
 		if burns[key]<1.6: lights.append([INNER_THORNS if key=="v_thorn1" else SIDE_THORNS,420.0,Color(1.0,.55,.22)*(1.0-burns[key]/1.6)*1.4])
 
+## Light that never changes, for places that have some.
+func fixed_light(_p: Vector2) -> Color: return Color(0,0,0)
+
 func light(p: Vector2) -> Color:
-	var sum = dark()
+	var sum = dark()+fixed_light(p)
 	for lamp in lights:
 		var u = 1.0-p.distance_squared_to(lamp[0])/(lamp[1]*lamp[1])
 		if u>0.0: sum += lamp[2]*(u*u)
@@ -238,6 +241,8 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 	_gather_lights(actors.companion,hero)
 	c.draw_set_transform(origin)
 	var view = Rect2(cam,bounds.size)
+	# Lamps that cannot reach the screen cost nothing.
+	lights = lights.filter(func(lamp): return view.grow(lamp[1]).has_point(lamp[0]))
 	_draw_stone(c,view)
 	_draw_walls(c,view)
 	_draw_under(c,view,t,glow)
@@ -259,44 +264,70 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 		if floor_at(p): c.draw_circle(p,1.2,Color(light(p),.40))
 	c.draw_set_transform(Vector2.ZERO)
 
-func _draw_stone(c: CanvasItem, view: Rect2) -> void:
+# The rooms never change, so their mesh and edges are built once. Each frame
+# only relights the corners that are on screen.
+var plan: Dictionary = {}
+
+func _make_plan() -> void:
 	var points = PackedVector2Array()
-	var colors = PackedColorArray()
 	var uvs = PackedVector2Array()
 	var index = PackedInt32Array()
+	var shades = []
+	var owners = PackedInt32Array()
+	var corners = PackedVector2Array()
 	var known = {}
+	var edges = []
 	var src: Rect2 = PARTS.floor
 	var third = src.size/3.0
-	for x in range(maxi(0,floori(view.position.x/CELL)),mini(grid().x,ceili(view.end.x/CELL))):
-		for y in range(maxi(0,floori(view.position.y/CELL)),mini(grid().y,ceili(view.end.y/CELL))):
-			if not floor_at((Vector2(x,y)+Vector2(.5,.5))*CELL): continue
+	for x in range(grid().x):
+		for y in range(grid().y):
+			var mid = (Vector2(x,y)+Vector2(.5,.5))*CELL
+			if not floor_at(mid): continue
 			var n = points.size()
-			var shade = cell_tone(x,y)
 			for corner in [Vector2.ZERO,Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
 				var at = Vector2(x,y)+corner
-				if not known.has(at): known[at] = light(at*CELL)
+				if not known.has(at):
+					known[at] = corners.size()
+					corners.append(at*CELL)
 				points.append(at*CELL)
-				colors.append(known[at]*shade)
+				owners.append(known[at])
 				uvs.append((src.position+(Vector2(x%3,y%3)+corner)*third)/TEX.get_size())
 			index.append_array([n,n+1,n+2,n,n+2,n+3])
-	if points.size()>0: RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),index,points,colors,uvs,PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
+			shades.append(cell_tone(x,y))
+			var open = [floor_at(mid-Vector2(0,CELL)),floor_at(mid-Vector2(CELL,0)),floor_at(mid+Vector2(CELL,0)),floor_at(mid+Vector2(0,CELL))]
+			if false in open: edges.append([mid,Vector2(x,y)*CELL,x%3,open])
+	plan = {"points":points,"uvs":uvs,"index":index,"shades":shades,"owners":owners,"corners":corners,"edges":edges}
+
+func _draw_stone(c: CanvasItem, view: Rect2) -> void:
+	if plan.is_empty(): _make_plan()
+	var near_view = view.grow(CELL)
+	var lit = PackedColorArray()
+	for corner in plan.corners: lit.append(light(corner) if near_view.has_point(corner) else Color.BLACK)
+	var colors = PackedColorArray()
+	var owners: PackedInt32Array = plan.owners
+	var n = 0
+	for shade in plan.shades:
+		for k in range(4): colors.append(lit[owners[n+k]]*shade)
+		n += 4
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,colors,plan.uvs,PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
 
 func _draw_walls(c: CanvasItem, view: Rect2) -> void:
 	var src: Rect2 = PARTS.wall
 	var third = src.size.x/3.0
-	for x in range(grid().x):
-		for y in range(grid().y):
-			var mid = (Vector2(x,y)+Vector2(.5,.5))*CELL
-			if not view.grow(140).has_point(mid) or not floor_at(mid): continue
-			var tone = light(mid)
-			var top = Vector2(x,y)*CELL
-			if not floor_at(mid-Vector2(0,CELL)):
-				c.draw_texture_rect_region(TEX,Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*(x%3),0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
-				c.draw_rect(Rect2(top,Vector2(CELL,12)),Color(0,0,0,.30))
-			for side in [[Vector2(-CELL,0),Rect2(top-Vector2(14,0),Vector2(14,CELL))],[Vector2(CELL,0),Rect2(top+Vector2(CELL,0),Vector2(14,CELL))],[Vector2(0,CELL),Rect2(top+Vector2(0,CELL),Vector2(CELL,16))]]:
-				if not floor_at(mid+side[0]):
-					c.draw_rect(side[1],Color(.40,.42,.48)*tone)
-					c.draw_rect(side[1].grow(-4) if side[0].y==0 else side[1].grow_individual(0,-9,0,0),Color(.20,.21,.26)*tone)
+	var near_view = view.grow(140)
+	for edge in plan.edges:
+		var mid: Vector2 = edge[0]
+		if not near_view.has_point(mid): continue
+		var top: Vector2 = edge[1]
+		var tone = light(mid)
+		if not edge[3][0]:
+			c.draw_texture_rect_region(TEX,Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*edge[2],0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
+			c.draw_rect(Rect2(top,Vector2(CELL,12)),Color(0,0,0,.30))
+		for side in range(1,4):
+			if edge[3][side]: continue
+			var strip = Rect2(top-Vector2(14,0),Vector2(14,CELL)) if side==1 else Rect2(top+Vector2(CELL,0),Vector2(14,CELL)) if side==2 else Rect2(top+Vector2(0,CELL),Vector2(CELL,16))
+			c.draw_rect(strip,Color(.40,.42,.48)*tone)
+			c.draw_rect(strip.grow(-4) if side<3 else strip.grow_individual(0,-9,0,0),Color(.20,.21,.26)*tone)
 	_draw_murals(c,view)
 
 func _draw_murals(c: CanvasItem, view: Rect2) -> void:
