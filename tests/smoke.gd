@@ -253,7 +253,93 @@ func test_finale(g) -> void:
 	check(Progress.from_code(g.model.to_code()).play_time()=="1 h 02 min" and Progress.new().play_time().is_empty(),"Play time is saved, and unknown for older journeys")
 	g.set_process(true)
 
+const Vault = preload("res://scripts/vault.gd")
+
+func test_vault_rules() -> void:
+	var p=Progress.new();p.stage=3;p.mastery=20
+	check(not p.in_ruin() and not p.vault_mark("v_gate"),"The thorns wait for the Sentinel to fall")
+	p.stage=4
+	check(p.in_ruin() and p.ruin=="tell" and not p.vault_mark("v_gate"),"Ivara comes first")
+	check(not p.complete_ruin("gate") and p.complete_ruin("tell") and not p.complete_ruin("gate"),"The gate must really burn")
+	check(not p.vault_mark("v_map") and p.vault_mark("v_gate") and not p.vault_mark("v_gate") and p.complete_ruin("gate"),"Vault steps keep their order and happen once")
+	p.vault_mark("v_thorn2")
+	var cores=p.count_item("core_ember")
+	check(p.vault_mark("v_chest") and not p.vault_mark("v_chest") and p.count_item("core_ember")==cores+2,"The chest pays once")
+	var copy=Progress.from_code(p.to_code())
+	check(copy.ruin=="vault" and copy.marks.v_chest==true and copy.has_companion(),"Vault progress survives saving")
+	copy.restore_snapshot({"version":2,"stage":4,"ruin":"nonsense","affinity_mastery":{"ember":50}})
+	check(copy.ruin=="tell" and copy.in_ruin(),"Finished journeys from older versions can begin the vault")
+	# Walk every route by flood fill, before and after the ways are opened.
+	var v=Vault.new()
+	for state in [[{},"nothing",["thorn1"]],[{"v_thorn1":true,"v_thorn2":true},"thorns",["brazier0","brazier1","brazier2","chest","mural1","mural2","camp"]],[{"v_thorn1":true,"v_thorn2":true,"v_lit":true},"flames",["sentry"]],[{"v_thorn1":true,"v_lit":true,"v_sentry":true},"door",["basin","exit"]]]:
+		v.marks=state[0]
+		var solid=v.blockers()
+		var seen={}
+		var queue=[Vector2(810,1770)]
+		while not queue.is_empty():
+			var at=queue.pop_back()
+			if seen.has(at) or not v.open_at(at,solid): continue
+			seen[at]=true
+			for d in [Vector2(15,0),Vector2(-15,0),Vector2(0,15),Vector2(0,-15)]: queue.append(at+d)
+		var fine=true
+		for place in v.places():
+			if not place.id in state[2]: continue
+			var reached=false
+			for at in seen: reached=reached or (at.distance_to(place.at)<70 and v.near(at).get("id","")==place.id)
+			if not reached: printerr("unreachable ",place.id)
+			fine=fine and reached
+		check(fine,"Everything can be reached once open: "+state[1])
+		if state[1]=="flames": check(not seen.keys().any(func(q): return q.y<840),"The sentry's door stays shut until it falls")
+	v=Vault.new();v.marks={"v_thorn1":true}
+	v.light_brazier(0);v.step(1.0);v.light_brazier(1)
+	check(not v.all_lit() and v.step(6.6)=="out" and v.flames.size()==1,"A draught puts a lone flame out")
+	var spot=Vault.BRAZIERS[0]+Vector2(0,30);var seconds=0.0
+	for i in [1,2]:
+		seconds+=spot.distance_to(Vault.BRAZIERS[i])/282.0;spot=Vault.BRAZIERS[i]
+	check(seconds<Vault.FLAME_TIME*.85,"There is time to light all three")
+
+func test_vault_play(g) -> void:
+	g.model=Progress.new();g.model.set_name("player","Jason");g.model.set_name("beast","Vesper")
+	g.model.mastery=60;g.model.stage=4;g.world=World.new();g.in_vault=false
+	g.set_process(false)
+	use(g,World.SITES[2].at);check(g.talk_id=="tell","Ivara asks what the Sentinel was guarding");await read_through(g)
+	use(g,Quests.GATE);check(g.talk_id=="burned" and g.model.marks.v_gate==true,"Vesper burns the thorn wall");await read_through(g)
+	use(g,Quests.GATE);await read_through(g)
+	check(g.mode=="vault" and g.in_vault and g.model.ruin=="vault","The steps lead into the vault")
+	g.save_game()
+	check(Vector2(g.model.location.x,g.model.location.y)==Quests.GATE,"Saving below ground remembers the way in")
+	var act=func(id):
+		g.mode="vault"
+		for place in g.vault.places():
+			if place.id==id: g.interact_vault(place)
+	act.call("thorn1");act.call("thorn2");act.call("chest")
+	act.call("mural1");await read_through(g);act.call("mural2");await read_through(g);act.call("camp");await read_through(g)
+	check(g.mode=="vault" and g.model.marks.took==true,"Clues can be read along the way")
+	for i in range(3): act.call("brazier%d" % i)
+	check(g.talk_id=="waking","Three flames wake the sentry");await read_through(g)
+	check(g.mode=="fight" and g.round_kind=="Vault Sentry","The sentry fights")
+	g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return")
+	check(g.mode=="hub" and not g.in_vault and g.model.marks.v_lit==true,"Losing leads to the infirmary, and the flames stay lit")
+	g.model.hp=100
+	use(g,Quests.GATE);act.call("sentry");win(g)
+	check(g.mode=="vault" and g.model.marks.v_sentry==true,"Victory opens the inner door")
+	g.vault.step(5.0);act.call("basin")
+	check(g.talk_id=="map" and g.model.ruin=="debrief","The basin shows the map");await read_through(g)
+	for i in range(4):
+		g.vault.step(1.0);g.hero=Vector2(810,520);g.settle_view();g.queue_redraw();await process_frame
+	act.call("exit")
+	check(g.mode=="hub" and g.hero==Quests.GATE,"The steps lead back up")
+	use(g,World.SITES[1].at)
+	check(g.talk_id=="debrief" and "emptied" in str(g.talk_lines[2]),"Orrin studies the black core");await read_through(g)
+	check(g.mode=="hub" and not g.model.in_ruin(),"The vault's story ends")
+	use(g,Quests.GATE);check(g.in_vault,"The vault stays open")
+	g.dispatch("title")
+	check(not g.in_vault and g.mode=="title","Quitting from below is safe")
+	g.set_process(true)
+
 func run_tests() -> void:
+	test_vault_rules()
 	test_prologue_rules()
 	test_tempo()
 	var p=Progress.new()
@@ -607,6 +693,7 @@ func run_tests() -> void:
 	check(g.mode=="intro" and g.dialogue_index==3 and g.model.beast_name=="Vesper","Beast name leads to pact scene")
 	await test_prologue_play(g)
 	await test_finale(g)
+	await test_vault_play(g)
 	g.model=economy
 	g.mode="heal"
 	economy.hp=50

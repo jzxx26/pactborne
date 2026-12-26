@@ -26,6 +26,12 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 - Used in the playable prologue, open to revision: **thornrot** (the wound's infection), **moonmoss** (poultice), **Lanternbloom** (the rare medicinal flower) and the three **waystones** that wake it. **Orrin** (approved): the lab researcher; curious, kind, rarely sleeps. His internal ID in code is `researcher`.
 - Fire awakening (v1.4.0): his theory is that an empty core means "room", not "nothing". The fire is offered, never forced. He asks to keep it quiet, which sets up the people who would exploit an empty core.
 
+## Implemented after Chapter One (v1.6.0, details open to revision)
+- The Sentinel guarded a buried vault behind a wall of dead thorns, facing outward: it kept people out, not something in.
+- The vault is one of many linked rooms under the valley. Its carved map shows one under the river, and one unconnected mark with an egg inside it: the chamber where the guardian serpent found the egg.
+- Carvings show robed people pouring elements over sleeping beasts, and stepping back from a serpent to give it room.
+- Someone camped inside recently without cutting the thorns, and left a crate of emptied, blackened cores. How they got in, and who they are, is deliberately unanswered.
+
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
 Playable since v1.3.0. The original v0.2 intro told the rescue in four story panels, kept as the short version for replays. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.

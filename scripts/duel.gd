@@ -12,6 +12,8 @@ const TUNING = {
 		"pattern":["light","combo","heavy","light","combo","heavy"]},
 	"Elder Thornback":{"hp":235.0,"light":.62,"heavy":.90,"gap":.95,"rest":.62,"heavy_rest":1.0,"speed":190.0,"damage":21.5,"chain":.44,"lunge":.70,
 		"pattern":["light","heavy","combo","light","combo","heavy"]},
+	"Vault Sentry":{"hp":300.0,"light":.56,"heavy":.80,"gap":.84,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.40,"lunge":.64,
+		"pattern":["heavy","light","triple","heavy","light","combo"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
 		"pattern":["light","combo","heavy","light","heavy","combo"]}
 }
@@ -260,7 +262,7 @@ func _land_strike() -> void:
 		var damage=13.0+blade*3
 		if recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback","Elder Thornback"]: damage*=.62
+		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
