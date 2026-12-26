@@ -38,7 +38,22 @@ var map_glow: float = 0.0
 var marks: Dictionary = {}
 var lights: Array = []
 
-static func floor_at(p: Vector2) -> bool:
+func grid() -> Vector2i: return Vector2i(27,32)
+func entry() -> Vector2: return ENTRY
+func title() -> String: return "THE BURIED VAULT"
+func steps_at() -> Vector2: return Vector2(810,1838)
+func dark() -> Color: return DARK
+## Extra shade for one floor cell; sunken places override it.
+func cell_tone(_x: int, _y: int) -> Color: return Color.WHITE
+## Conversation that starts by itself where the player is standing.
+func ambush(hero: Vector2) -> String:
+	return "hollow" if hollow_waits() and hero.y<HOLLOW_LINE else ""
+
+func refresh() -> void:
+	door = 1.0 if has("v_sentry") else 0.0
+	map_glow = 1.0 if has("v_map") else 0.0
+
+func floor_at(p: Vector2) -> bool:
 	for room in ROOMS:
 		if room.has_point(p/CELL): return true
 	return false
@@ -165,8 +180,11 @@ func _gather_lights(companion: Vector2, hero: Vector2) -> void:
 	for key in burns:
 		if burns[key]<1.6: lights.append([INNER_THORNS if key=="v_thorn1" else SIDE_THORNS,420.0,Color(1.0,.55,.22)*(1.0-burns[key]/1.6)*1.4])
 
+## Light that never changes, for places that have some.
+func fixed_light(_p: Vector2) -> Color: return Color(0,0,0)
+
 func light(p: Vector2) -> Color:
-	var sum = DARK
+	var sum = dark()+fixed_light(p)
 	for lamp in lights:
 		var u = 1.0-p.distance_squared_to(lamp[0])/(lamp[1]*lamp[1])
 		if u>0.0: sum += lamp[2]*(u*u)
@@ -223,15 +241,18 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 	_gather_lights(actors.companion,hero)
 	c.draw_set_transform(origin)
 	var view = Rect2(cam,bounds.size)
+	# Lamps that cannot reach the screen cost nothing.
+	lights = lights.filter(func(lamp): return view.grow(lamp[1]).has_point(lamp[0]))
 	_draw_stone(c,view)
 	_draw_walls(c,view)
-	_draw_map_lines(c,t)
+	_draw_under(c,view,t,glow)
 	# Steps up to the surface, with a little daylight on them.
-	for i in range(4): c.draw_rect(Rect2(750,1838+i*8,120,6),Color(.42,.46,.52)*(.5+.18*i))
-	Woodland.glow(c,glow,Vector2(810,1850),Vector2(300,150),Color(.62,.76,.90,.26))
+	var out = steps_at()
+	for i in range(4): c.draw_rect(Rect2(out.x-60,out.y+i*8,120,6),Color(.42,.46,.52)*(.5+.18*i))
+	Woodland.glow(c,glow,out+Vector2(0,12),Vector2(300,150),Color(.62,.76,.90,.26))
 	var layers = _layers(hero,actors)
 	for item in layers:
-		var wide: float = {"brazier":58.0,"pillar":76.0,"sentry":130.0,"watcher":110.0,"hollow":100.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"camp":0.0,"thorns":0.0,"door":0.0}[item.kind]
+		var wide: float = {"brazier":58.0,"pillar":76.0,"sentry":130.0,"watcher":110.0,"hollow":100.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"camp":0.0,"thorns":0.0,"door":0.0,"wheel":56.0,"seal":60.0,"warden":180.0,"person":54.0}.get(item.kind,0.0)
 		if wide>0.0: Woodland.shadow(c,shade,item.at+Vector2(2,1),Vector2(wide,wide*.36),.85)
 	if not actors.focus.is_empty():
 		c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.42),origin+actors.focus.at))
@@ -243,45 +264,78 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 		if floor_at(p): c.draw_circle(p,1.2,Color(light(p),.40))
 	c.draw_set_transform(Vector2.ZERO)
 
-func _draw_stone(c: CanvasItem, view: Rect2) -> void:
+# The rooms never change, so their mesh and edges are built once. Each frame
+# only relights the corners that are on screen.
+var plan: Dictionary = {}
+
+func _make_plan() -> void:
 	var points = PackedVector2Array()
-	var colors = PackedColorArray()
 	var uvs = PackedVector2Array()
 	var index = PackedInt32Array()
+	var shades = []
+	var owners = PackedInt32Array()
+	var corners = PackedVector2Array()
 	var known = {}
+	var edges = []
 	var src: Rect2 = PARTS.floor
 	var third = src.size/3.0
-	for x in range(maxi(0,floori(view.position.x/CELL)),mini(27,ceili(view.end.x/CELL))):
-		for y in range(maxi(0,floori(view.position.y/CELL)),mini(32,ceili(view.end.y/CELL))):
-			if not floor_at((Vector2(x,y)+Vector2(.5,.5))*CELL): continue
+	for x in range(grid().x):
+		for y in range(grid().y):
+			var mid = (Vector2(x,y)+Vector2(.5,.5))*CELL
+			if not floor_at(mid): continue
 			var n = points.size()
 			for corner in [Vector2.ZERO,Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
 				var at = Vector2(x,y)+corner
-				if not known.has(at): known[at] = light(at*CELL)
+				if not known.has(at):
+					known[at] = corners.size()
+					corners.append(at*CELL)
 				points.append(at*CELL)
-				colors.append(known[at])
+				owners.append(known[at])
 				uvs.append((src.position+(Vector2(x%3,y%3)+corner)*third)/TEX.get_size())
 			index.append_array([n,n+1,n+2,n,n+2,n+3])
-	if points.size()>0: RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),index,points,colors,uvs,PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
+			shades.append(cell_tone(x,y))
+			var open = [floor_at(mid-Vector2(0,CELL)),floor_at(mid-Vector2(CELL,0)),floor_at(mid+Vector2(CELL,0)),floor_at(mid+Vector2(0,CELL))]
+			if false in open: edges.append([mid,Vector2(x,y)*CELL,x%3,open])
+	plan = {"points":points,"uvs":uvs,"index":index,"shades":shades,"owners":owners,"corners":corners,"edges":edges}
+
+func _draw_stone(c: CanvasItem, view: Rect2) -> void:
+	if plan.is_empty(): _make_plan()
+	var near_view = view.grow(CELL)
+	var lit = PackedColorArray()
+	for corner in plan.corners: lit.append(light(corner) if near_view.has_point(corner) else Color.BLACK)
+	var colors = PackedColorArray()
+	var owners: PackedInt32Array = plan.owners
+	var n = 0
+	for shade in plan.shades:
+		for k in range(4): colors.append(lit[owners[n+k]]*shade)
+		n += 4
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,colors,plan.uvs,PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
 
 func _draw_walls(c: CanvasItem, view: Rect2) -> void:
 	var src: Rect2 = PARTS.wall
 	var third = src.size.x/3.0
-	for x in range(27):
-		for y in range(32):
-			var mid = (Vector2(x,y)+Vector2(.5,.5))*CELL
-			if not view.grow(140).has_point(mid) or not floor_at(mid): continue
-			var tone = light(mid)
-			var top = Vector2(x,y)*CELL
-			if not floor_at(mid-Vector2(0,CELL)):
-				c.draw_texture_rect_region(TEX,Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*(x%3),0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
-				c.draw_rect(Rect2(top,Vector2(CELL,12)),Color(0,0,0,.30))
-			for side in [[Vector2(-CELL,0),Rect2(top-Vector2(14,0),Vector2(14,CELL))],[Vector2(CELL,0),Rect2(top+Vector2(CELL,0),Vector2(14,CELL))],[Vector2(0,CELL),Rect2(top+Vector2(0,CELL),Vector2(CELL,16))]]:
-				if not floor_at(mid+side[0]):
-					c.draw_rect(side[1],Color(.40,.42,.48)*tone)
-					c.draw_rect(side[1].grow(-4) if side[0].y==0 else side[1].grow_individual(0,-9,0,0),Color(.20,.21,.26)*tone)
+	var near_view = view.grow(140)
+	for edge in plan.edges:
+		var mid: Vector2 = edge[0]
+		if not near_view.has_point(mid): continue
+		var top: Vector2 = edge[1]
+		var tone = light(mid)
+		if not edge[3][0]:
+			c.draw_texture_rect_region(TEX,Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*edge[2],0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
+			c.draw_rect(Rect2(top,Vector2(CELL,12)),Color(0,0,0,.30))
+		for side in range(1,4):
+			if edge[3][side]: continue
+			var strip = Rect2(top-Vector2(14,0),Vector2(14,CELL)) if side==1 else Rect2(top+Vector2(CELL,0),Vector2(14,CELL)) if side==2 else Rect2(top+Vector2(0,CELL),Vector2(CELL,16))
+			c.draw_rect(strip,Color(.40,.42,.48)*tone)
+			c.draw_rect(strip.grow(-4) if side<3 else strip.grow_individual(0,-9,0,0),Color(.20,.21,.26)*tone)
+	_draw_murals(c,view)
+
+func _draw_murals(c: CanvasItem, view: Rect2) -> void:
 	for mural in [["pourers",Vector2(600,900),182.0],["guard",Vector2(1080,900),182.0],["relief",Vector2(810,240),252.0]]:
 		if view.grow(200).has_point(mural[1]): part(c,mural[0],mural[1],mural[2],light(mural[1]+Vector2(0,20))*1.15)
+
+func _draw_under(c: CanvasItem, _view: Rect2, t: float, _glow: Texture2D) -> void:
+	_draw_map_lines(c,t)
 
 ## Fire runs from the basin along the floor and wakes the carving.
 func _draw_map_lines(c: CanvasItem, t: float) -> void:
@@ -369,7 +423,8 @@ func _draw_item(c: CanvasItem, item: Dictionary, actors: Dictionary, t: float, g
 			c.draw_set_transform(origin)
 
 ## The hall as a backdrop for fights, lit by its own braziers.
-static func arena(c: CanvasItem, bounds: Rect2, t: float, glow: Texture2D) -> void:
+static func arena(c: CanvasItem, bounds: Rect2, t: float, glow: Texture2D, wet: bool = false) -> void:
+	var cast = Color(.72,.98,1.10) if wet else Color.WHITE
 	c.draw_rect(bounds,Color("#090b11"))
 	var src: Rect2 = PARTS.wall
 	var size = Vector2(384,240)
@@ -378,7 +433,7 @@ static func arena(c: CanvasItem, bounds: Rect2, t: float, glow: Texture2D) -> vo
 		for row in range(3):
 			var at = Vector2(left+(i-1)*size.x+row%2*150,430-size.y*(row+1)+row*36)
 			var fade = [1.0,.60,.32][row]
-			c.draw_texture_rect_region(TEX,Rect2(at,size),src if row==0 else Rect2(src.position+Vector2(0,24),src.size-Vector2(0,24)),Color(.50,.52,.60)*fade)
+			c.draw_texture_rect_region(TEX,Rect2(at,size),src if row==0 else Rect2(src.position+Vector2(0,24),src.size-Vector2(0,24)),Color(.50,.52,.60)*fade*cast)
 	var stone: Rect2 = PARTS.floor
 	for row in range(6):
 		# Rows deepen toward the viewer, like real flagstones would.
@@ -388,12 +443,32 @@ static func arena(c: CanvasItem, bounds: Rect2, t: float, glow: Texture2D) -> vo
 		var start = 640.0-wide*8.0-row*31.0
 		for i in range(18): 
 			var tile = Rect2(start+i*wide,y,wide,tall)
-			if tile.intersects(bounds.grow(60)): c.draw_texture_rect_region(TEX,tile,Rect2(stone.position+Vector2(0,stone.size.y/4*(row%4)),Vector2(stone.size.x,stone.size.y/4)),Color(.66,.67,.74)*(.72+.07*row))
+			if tile.intersects(bounds.grow(60)): c.draw_texture_rect_region(TEX,tile,Rect2(stone.position+Vector2(0,stone.size.y/4*(row%4)),Vector2(stone.size.x,stone.size.y/4)),Color(.66,.67,.74)*(.72+.07*row)*cast)
 	c.draw_rect(Rect2(bounds.position.x-30,424,bounds.size.x+60,16),Color(0,0,0,.45))
 	for x in [250.0,1030.0]: part(c,"guard" if x>640 else "pourers",Vector2(x,430),384.0,Color(.62,.62,.68))
 	for x in [30.0,640.0,1250.0]:
 		part(c,"pillar",Vector2(x,452),138.0,Color(.60,.61,.68))
+	if wet:
+		_arena_water(c,bounds,t,glow)
+		return
 	for x in [150.0,1130.0]:
 		Woodland.glow(c,glow,Vector2(x,330),Vector2(760,560),Color(1,.52,.20,.34+.03*sin(t*7.0+x)))
 		part(c,"brazier",Vector2(x,470),92.0,Color(1.0,.92,.86))
 		flame(c,glow,Vector2(x,394),50.0,t+x)
+
+## Falling water, cold light and a shallow flood across the floor.
+static func _arena_water(c: CanvasItem, bounds: Rect2, t: float, glow: Texture2D) -> void:
+	for x in [150.0,1130.0]:
+		Woodland.glow(c,glow,Vector2(x,330),Vector2(700,560),Color(.25,.75,.95,.30+.03*sin(t*2.0+x)))
+		for i in range(16):
+			var lane = x-52+i*7
+			c.draw_rect(Rect2(lane,bounds.position.y,5,436-bounds.position.y),Color(.42,.78,.92,.16+.10*sin(i*2.3)))
+			var drop = fposmod(t*520.0+i*137.0,436.0-bounds.position.y)
+			c.draw_rect(Rect2(lane+1,bounds.position.y+drop,2,54),Color(.88,.98,1.0,.55))
+		Woodland.glow(c,glow,Vector2(x,440),Vector2(260,80),Color(.80,.96,1.0,.55))
+	c.draw_rect(Rect2(bounds.position.x,440,bounds.size.x,bounds.end.y-440),Color(.08,.34,.44,.34))
+	for i in range(54):
+		var y = 452.0+i*i*.10
+		var x = bounds.position.x+fposmod(i*211.0+t*(10.0+i%5*7.0)*(1.0 if i%2 else -1.0),bounds.size.x)
+		var wide = 26.0+i%6*14.0+y*.05
+		c.draw_line(Vector2(x,y),Vector2(x+wide,y+sin(t+i)*1.5),Color(.72,.94,1.0,.16+.12*sin(t*1.6+i*1.3)),1.6,true)

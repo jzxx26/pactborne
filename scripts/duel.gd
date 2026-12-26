@@ -17,13 +17,28 @@ const TUNING = {
 	"Stone Watcher":{"hp":265.0,"light":.57,"heavy":.80,"gap":.86,"rest":.58,"heavy_rest":.95,"speed":200.0,"damage":22.5,"chain":.40,"lunge":.65,
 		"pattern":["light","combo","heavy","light","heavy","triple"]},
 	# Emptied of its core: no fear, little rest, and it never stops coming.
-	"Hollow Thornback":{"hp":350.0,"light":.53,"heavy":.80,"gap":.66,"rest":.52,"heavy_rest":.86,"speed":255.0,"damage":24.5,"chain":.38,"lunge":.60,
-		"pattern":["lunge","combo","heavy","light","triple","lunge","heavy"]},
+	# `steady` opponents never leap twice in a row, so their rhythm can be learned.
+	"Hollow Thornback":{"hp":315.0,"light":.57,"heavy":.84,"gap":.84,"rest":.60,"heavy_rest":.95,"speed":235.0,"damage":23.5,"chain":.42,"lunge":.84,"steady":true,
+		"pattern":["light","combo","heavy","lunge","light","triple","heavy"]},
+	"Drowned Husk":{"hp":285.0,"light":.55,"heavy":.80,"gap":.76,"rest":.56,"heavy_rest":.90,"speed":215.0,"damage":23.0,"chain":.40,"lunge":.64,
+		"pattern":["heavy","light","combo","heavy","triple"]},
+	"Silt Stalker":{"hp":270.0,"light":.53,"heavy":.80,"gap":.72,"rest":.54,"heavy_rest":.88,"speed":260.0,"damage":22.0,"chain":.42,"lunge":.80,"steady":true,
+		"pattern":["light","lunge","combo","light","heavy"]},
+	"Tide Warden":{"hp":400.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":225.0,"damage":23.5,"chain":.42,"lunge":.80,"steady":true,
+		"pattern":["light","heavy","combo","lunge","light","heavy"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
 		"pattern":["light","combo","heavy","light","heavy","combo"]}
 }
 # Below half health the Sentinel ignites: faster, and it chains three hits.
 const ENRAGED = {"light":.49,"heavy":.77,"gap":.60,"pattern":["combo","heavy","triple","light","heavy","triple"]}
+# At half health the Warden's shell thickens and it stops being patient.
+const SURGE = {"light":.50,"heavy":.78,"gap":.62,"pattern":["combo","lunge","heavy","triple","light","heavy"]}
+const TIDE_REACH = 430.0
+const TIDE_COST = 24.0
+const TIDE_COOLDOWN = 4.0
+const SLOW_TIME = 3.2
+# How long the Warden stays bare once its water shell is broken.
+const SHELL_BREAK = 7.5
 const PERFECT = .33
 const LIGHT_REACH = 165.0
 const HEAVY_REACH = 225.0
@@ -33,6 +48,7 @@ var tune: Dictionary
 var warning_total: float = 1.0
 var chain: int = 0
 var lunging: bool = false
+var last_leap: bool = false
 var enraged: bool = false
 var roar: float = 0.0
 var power: float = 1.0
@@ -67,6 +83,18 @@ var counter: bool
 var blade: int
 var armour: int
 var companion: bool = true
+var water: bool = false
+var water_mastery: int = 0
+var tide_cd: float = 0.0
+var tide_cast: float = 0.0
+var tide_hit: bool = false
+var tide_target: float = 0.0
+var tides: int = 0
+var slow: float = 0.0
+# Layers of water around the Warden. While any remain, fire and steel barely hurt.
+var shell: int = 0
+var shell_max: int = 0
+var shell_timer: float = 0.0
 var progress
 var core_uses: int = 0
 var core_cd: float = 0.0
@@ -112,7 +140,7 @@ func visual_player_x() -> float:
 
 func advance_result_visuals(delta: float) -> void:
 	advance_visuals(delta)
-	for prop in ["swing","cast","evade","hit_flash","enemy_flash","notice_time","recovering"]:
+	for prop in ["swing","cast","tide_cast","evade","hit_flash","enemy_flash","notice_time","recovering"]:
 		set(prop,maxf(0.0,get(prop)-delta))
 	player_moving = false
 	enemy_moving = false
@@ -132,6 +160,11 @@ func _init(p, opponent: String) -> void:
 	companion = p.has_companion()
 	fire = p.fire and companion
 	mastery = p.mastery
+	water = p.water and companion
+	water_mastery = p.water_mastery
+	if kind=="Tide Warden":
+		shell_max = 2
+		shell = 2
 	counter = p.counter
 	blade = p.blade
 	armour = p.armour
@@ -225,15 +258,71 @@ func command() -> void:
 	cast_hit=absf(player_x-enemy_x)<=480
 	cast_target=enemy_x if cast_hit else clampf(player_x+cast_face*480.0,85.0,1195.0)
 	if cast_hit:
-		var damage = 23+mini(mastery,50)*.75+maxi(0,mastery-50)*.35
+		var damage = (23+mini(mastery,50)*.75+maxi(0,mastery-50)*.35)*fire_factor()
 		enemy_hp-=damage
 		_effect("fire",enemy_x,damage,cast_face)
 		enemy_flash=.24
 		casts+=1
-		notice="Ember command!"
+		notice="Ember command!" if shell==0 else "The water swallows the flame. Use Tide!"
 	else:
 		notice="Companion out of range."
 	notice_time=1.6
+
+## Water: a wave that slows, mends a little, and strips away other water.
+func tide() -> void:
+	if not water:
+		notice="%s has not learned Water yet." % beast_name if companion else "You are on your own for now."
+		notice_time=1.6
+		return
+	if tide_cd>0 or stamina<TIDE_COST or result!=0 or evade>0 or guard: return
+	tide_cd=TIDE_COOLDOWN
+	stamina-=TIDE_COST
+	tide_cast=.60
+	tide_hit=absf(player_x-enemy_x)<=TIDE_REACH
+	tide_target=enemy_x if tide_hit else clampf(player_x+direction()*TIDE_REACH,85.0,1195.0)
+	notice_time=1.6
+	if not tide_hit:
+		notice="The wave falls short."
+		return
+	tides+=1
+	enemy_flash=.24
+	var damage=12.0+water_mastery*.35
+	hp=minf(max_hp,hp+4.0+water_mastery*.10)
+	if shell>0:
+		damage*=.4
+		shell-=1
+		notice="The shell thins!"
+		if shell==0:
+			# Bare, and off balance: the opening everything is built around.
+			shell_timer=SHELL_BREAK
+			warning=0.0
+			chain=0
+			heavy=false
+			lunging=false
+			recovering=1.7
+			timer=tune.gap
+			notice="Its shell breaks! Strike now!"
+			_effect("shell_break",enemy_x,0.0,direction())
+	else:
+		slow=SLOW_TIME
+		notice="Tide! It slows down."
+	enemy_hp-=damage
+	_effect("tide",enemy_x,damage,direction())
+
+func _surge() -> void:
+	enraged=true
+	tune.merge(SURGE,true)
+	attack_count=0
+	shell_max=3
+	shell=3
+	shell_timer=0.0
+	_effect("shell_up",enemy_x,0.0,-direction())
+	notice="The river answers it!"
+	notice_time=1.8
+
+## What gets through: water on the enemy smothers fire and turns steel.
+func fire_factor() -> float:
+	return .20 if shell>0 else .60 if kind=="Drowned Husk" else 1.0
 
 func reach() -> float:
 	return HEAVY_REACH if heavy else LIGHT_REACH
@@ -241,10 +330,11 @@ func reach() -> float:
 func _wind_up(style: String) -> void:
 	heavy = style=="heavy"
 	lunging = style=="lunge"
+	last_leap = lunging
 	chain = {"combo":1,"triple":2}.get(style,0)
 	warning_total = tune[{"heavy":"heavy","lunge":"lunge"}.get(style,"light")]
 	warning = warning_total
-	notice = "HEAVY ATTACK · EVADE!" if heavy else ("Lunge · guard or evade" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
+	notice = "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
 	notice_time = warning
 
 func _ignite() -> void:
@@ -265,15 +355,16 @@ func _ignite() -> void:
 func _land_strike() -> void:
 	if absf(player_x-enemy_x)<=153:
 		var damage=13.0+blade*3
-		if recovering>0: damage*=1.65
+		if shell>0: damage*=.25
+		elif recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback"]: damage*=.62
+		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker"]: damage*=.62
 		elif kind=="Ember Sentinel": damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
 		_effect("strike",enemy_x,damage,direction())
 		enemy_flash=.18
-		notice="Punish the opening!" if recovering>0 else ("Armored · wait for an opening" if kind!="Training" else "Clean strike!")
+		notice="The water turns your blade. Use Tide!" if shell>0 else "Punish the opening!" if recovering>0 else ("Armored · wait for an opening" if kind!="Training" else "Clean strike!")
 	else:
 		notice="Strike missed. Close the distance."
 	notice_time=1.0
@@ -288,7 +379,7 @@ func step(delta: float) -> void:
 		stamina=maxf(0,stamina-delta*7)
 	else:
 		guard_time=0
-	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd"]:
+	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd","tide_cd","tide_cast","slow"]:
 		set(prop,maxf(0,get(prop)-delta))
 	if attack_windup>0:
 		attack_windup-=delta
@@ -305,15 +396,26 @@ func step(delta: float) -> void:
 		result=-1
 		return
 	if kind=="Ember Sentinel" and not enraged and enemy_hp<=enemy_max*.5: _ignite()
+	if kind=="Tide Warden":
+		if not enraged and enemy_hp<=enemy_max*.5: _surge()
+		elif shell==0:
+			shell_timer-=delta
+			if shell_timer<=0 and warning<=0 and recovering<=0:
+				shell=shell_max
+				_effect("shell_up",enemy_x,0.0,-direction())
+				notice="The water closes over it again."
+				notice_time=1.6
+	# Everything the enemy does takes longer in deep water.
+	var pace=delta*(.66 if slow>0 else 1.0)
 	if roar>0:
 		roar=maxf(0,roar-delta)
 		# A burst of heat shoves the player out of reach before phase two.
 		if roar>.62 and evade<=0: player_x=clampf(player_x-direction()*430.0*delta,85.0,1195.0)
 	elif warning>0:
-		warning-=delta
+		warning-=pace
 		if lunging and warning<LUNGE_TIME:
 			var landing=player_x-direction()*92.0
-			if absf(player_x-enemy_x)>92.0: enemy_x=move_toward(enemy_x,landing,LUNGE_SPEED*delta)
+			if absf(player_x-enemy_x)>92.0: enemy_x=move_toward(enemy_x,landing,LUNGE_SPEED*pace)
 			enemy_moving=true
 		if warning<=0:
 			enemy_impact=.32
@@ -364,14 +466,19 @@ func step(delta: float) -> void:
 				heavy=false
 				lunging=false
 	else:
-		timer-=delta
+		timer-=pace
 		var dist=absf(player_x-enemy_x)
 		if dist>125 and recovering<=0:
-			enemy_x=move_toward(enemy_x,player_x,delta*tune.speed)
+			enemy_x=move_toward(enemy_x,player_x,pace*tune.speed)
 		if timer<=0 and dist<200:
-			_wind_up(tune.pattern[attack_count%tune.pattern.size()])
+			var style:String=tune.pattern[attack_count%tune.pattern.size()]
+			# After a leap across the arena, the next one in the pattern is skipped.
+			if style=="lunge" and last_leap and tune.get("steady",false):
+				attack_count+=1
+				style=tune.pattern[attack_count%tune.pattern.size()]
+			_wind_up(style)
 			attack_count+=1
-		elif timer<=-.45 and dist<430 and recovering<=0 and tune.lunge>0:
+		elif timer<=(-1.5 if last_leap and tune.get("steady",false) else -.45) and dist<430 and recovering<=0 and tune.lunge>0:
 			# Keeping away and casting is safe only for a moment.
 			_wind_up("lunge")
 

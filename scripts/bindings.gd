@@ -5,10 +5,10 @@ extends RefCounted
 const ACTIONS = [
 	["up","Move up"],["left","Move left"],["down","Move down"],["right","Move right"],
 	["interact","Interact"],["terminal","Terminal"],
-	["strike","Strike"],["command","Ember ability"],["guard","Guard (hold)"],["evade","Evade"],
+	["strike","Strike"],["command","Ember ability"],["tide","Tide ability"],["guard","Guard (hold)"],["evade","Evade"],
 	["heal_core","Heal with a core"],["cycle_core","Switch core"],["retreat","Retreat (hold)"]]
 const DEFAULTS = {"up":KEY_W,"left":KEY_A,"down":KEY_S,"right":KEY_D,"interact":KEY_E,"terminal":KEY_TAB,
-	"strike":-MOUSE_BUTTON_RIGHT,"command":KEY_Q,"guard":KEY_SPACE,"evade":KEY_SHIFT,"heal_core":KEY_F,"cycle_core":KEY_C,"retreat":KEY_X}
+	"strike":-MOUSE_BUTTON_RIGHT,"command":KEY_Q,"tide":KEY_R,"guard":KEY_SPACE,"evade":KEY_SHIFT,"heal_core":KEY_F,"cycle_core":KEY_C,"retreat":KEY_X}
 const ALTERNATES = {"up":KEY_UP,"left":KEY_LEFT,"down":KEY_DOWN,"right":KEY_RIGHT,"interact":KEY_ENTER,"terminal":KEY_I,
 	"strike":KEY_J,"command":KEY_K,"evade":KEY_L,"heal_core":KEY_H}
 # Reserved so the menus always work and no one can lock themselves out.

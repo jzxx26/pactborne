@@ -25,6 +25,16 @@ const RUIN = [
 	{"id":"vault","goal":"Explore the vault beneath the thorns.","place":"gate"},
 	{"id":"debrief","goal":"Tell Orrin what you found.","site":"lab","talk":"debrief"}
 ]
+## Chapter Two, "What the River Remembers".
+const TIDE = [
+	{"id":"call","goal":"Orrin has worked something out. See him at the lab.","site":"lab","talk":"call"},
+	{"id":"sluice","goal":"Find the old drain behind the reeds, south of the bridge.","place":"sluice"},
+	{"id":"drown","goal":"Explore the hall beneath the river.","place":"sluice"},
+	{"id":"ashore","goal":"Tell Orrin what happened under the river.","site":"lab","talk":"ashore"}
+]
+const SLUICE = Vector2(1160,1050)
+const TIDE_NEEDS = {"t_gate":[],"t_husk":["t_gate"],"t_seal1":["t_husk"],"t_stalker":["t_gate"],"t_seal2":["t_stalker"],"t_chest":["t_gate"],
+	"t_awake":["t_seal1","t_seal2"],"t_warden":["t_awake"],"t_stranger":["t_warden"]}
 const GATE = Vector2(2768,290)
 const VAULT_NEEDS = {"v_gate":[],"v_thorn1":["v_gate"],"v_thorn2":["v_gate"],"v_lit":["v_thorn1"],"v_sentry":["v_lit"],"v_hollow":["v_sentry"],"v_map":["v_hollow"],"v_watch":["v_thorn2"],"v_chest":["v_watch"],"v_camp":["v_thorn1"]}
 const HOLLOW = Vector2(1500,1330)
@@ -38,10 +48,10 @@ const STONES = [
 ]
 const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
 const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
-const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent"}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent","stranger":"Man in grey"}
 
 static func find(id:String) -> Dictionary:
-	for step in PROLOGUE+RUIN:
+	for step in PROLOGUE+RUIN+TIDE:
 		if step.id==id: return step
 	return {}
 
@@ -53,6 +63,18 @@ static func order(id:String) -> int:
 static func after(id:String) -> String:
 	var i=order(id)+1
 	return PROLOGUE[i].id if i<PROLOGUE.size() else COMPLETE
+
+static func after_in(list:Array,id:String) -> String:
+	for i in range(list.size()-1):
+		if list[i].id==id: return list[i+1].id
+	return COMPLETE
+
+static func tide_goal(marks:Dictionary) -> String:
+	if marks.get("t_warden",false)==true: return "Someone is here."
+	if marks.get("t_awake",false)==true: return "Defeat the Tide Warden. Break its shell with Tide."
+	var seals=int(marks.get("t_seal1",false)==true)+int(marks.get("t_seal2",false)==true)
+	if seals==2: return "The inner gate is open. Go north."
+	return "Wake both seals to open the inner gate (%d/2)." % seals
 
 static func after_ruin(id:String) -> String:
 	for i in range(RUIN.size()-1):
@@ -99,6 +121,9 @@ static func places(id:String,marks:Dictionary) -> Array[Dictionary]:
 		"gate":
 			var open:bool=marks.get("v_gate",false)==true
 			list.append({"id":"q_gate","type":"quest","at":GATE,"name":"Buried steps" if open else "Wall of dead thorns","desc":"Cold air rises from below." if open else "No blade has ever cut it.","verb":"Go down" if open else "Burn","icon":"door" if open else "ember"})
+		"sluice":
+			var ajar:bool=marks.get("t_gate",false)==true
+			list.append({"id":"q_sluice","type":"quest","at":SLUICE,"name":"Old drain","desc":"Wet air breathes out of it." if ajar else "A low stone door, green with age.","verb":"Go in" if ajar else "Open","icon":"door"})
 		"bloom":
 			list.append({"id":"q_bloom","type":"quest","at":GLADE,"name":"Lanternbloom","desc":"It glows like a held breath.","verb":"Take","icon":"pouch"})
 	return list
@@ -292,6 +317,64 @@ const TALKS = {
 		["you","An egg. {beast}, I think that's where she found you."],
 		["","{beast} looks at it for a long time. The nearest line runs from the fire under your feet to the river. There, the stone is wet."]
 	],
+	"call":[
+		["researcher","I've worked out how you'll breathe down there! You won't. You'd drown. I did the sums four times."],
+		["researcher","So I asked Maren about the river instead, and she said, \"Do you mean the old drain?\" There's a door, {player}. It's been behind the reeds this whole time."],
+		["researcher","If the first room belonged to Fire, this one should belong to Water. Every beast in that carving was given one thing. I think {beast} has room for two."],
+		["you","And if somebody's already down there?"],
+		["researcher","Then be very polite, and very quick. Oh, and don't fight water with fire. I tried it once. I own one fewer kettle."]
+	],
+	"open_drain":[
+		["","Behind the reeds is a low stone door, green with age. It should have rusted shut. Somebody has oiled the hinges."]
+	],
+	"enter_tide":[
+		["","Water everywhere: dripping, running, breathing in the dark. Old wheels stand beside the channels, made to raise the river and let it go."],
+		["","{beast} tastes the air and pulls both heads back."],
+		["you","I know. Me neither. We'll be quick."]
+	],
+	"basin":[
+		["","The water in this basin is perfectly still. It doesn't show your face. It shows {beast}'s."],
+		["you","You don't have to do this. We can just go home."],
+		["choice",[["Say nothing, and wait","waited","","{beast} looks at you, and then at the water. A long moment passes. Then both heads lean down to drink."],["\"I'm right here.\"","here","","{beast} presses against your side, just for a moment. Then both heads go under."]]]
+	],
+	"words":[
+		["","Silence. Then, somewhere just behind your own thoughts, somebody else is thinking."],
+		["beast","Wet."],
+		["you","...{beast}?"],
+		["beast","You can hear me! You never hear me. I've been saying things the whole time."],
+		["you","What kind of things?"],
+		["beast","Hungry. Mostly hungry. Also, your boots smell."],
+		["beast","{kindness}"],
+		["you","What was it like, before?"],
+		["beast","Like shouting in a house with no doors. Now there's a door. It's you."],
+		["beast","There's something big behind us. It's been there for a while. I thought you knew."]
+	],
+	"grey":[
+		["","The Warden sinks, and the water lets it go. From the far side of the room comes the sound of one person clapping."],
+		["stranger","Two. It has taken in two, and it's still one animal. Do you know how many we've ruined, trying for that?"],
+		["you","You're the one who's been emptying cores."],
+		["stranger","I'm one of the ones who does it tidily. That Thornback under the thorns was somebody else's work. I'd apologise to it, but it wouldn't notice."],
+		["beast","He smells like the black ones. I don't like him."],
+		["choice",[["\"Stay away from {beast}.\"","warned","stranger","Of course. It's what I'd say too, if it were mine."],["\"What do you want?\"","asked_why","stranger","What everybody wants. For the right beast to end up in the right hands. We'd only disagree about whose."]]],
+		["stranger","Keep it fed. Keep it growing. We're all so interested to see what comes third."],
+		["","His lamp goes out. When {beast} lights the room again, there is one wet footprint, and nobody standing in it."],
+		["beast","Next time I'm going to bite him."]
+	],
+	"ashore":[
+		["researcher","It talks? To you? In words? What did it say first? This is history, so be exact."],
+		["you","\"Wet.\""],
+		["researcher","...I'll write down something grander."],
+		["beast","Tell him his hair looks like a nest. A good nest."],
+		["you","{beast} likes your hair."],
+		["researcher","Oh! Well. Thank you. Now, the man in grey. He isn't looking for the rooms, is he? He's waiting for {beast} to finish them for him."],
+		["beast","What's a hollow one? He said it wouldn't notice."],
+		["you","It's a beast with nothing left inside."],
+		["beast","I had nothing inside."],
+		["you","No. You had room. Nobody took anything from you, and nobody is going to."],
+		["beast","Okay."],
+		["beast","I'm still hungry."],
+		["day","What the River Remembers","Two rooms are awake. The map beneath the thorns shows many more."]
+	],
 	"debrief":[
 		["researcher","Slowly. Start again from \"the floor caught fire\"."],
 		["researcher","Rooms under the whole valley, all joined together. And a guard that stood outside until it had forgotten why. Oh, I'm never going to sleep again."],
@@ -308,6 +391,14 @@ const MEMORIES = {"open":" My son says you held out an empty hand.","wait":" My 
 
 const TRUST = {"beside":"And the reading jumped the moment you put your hand down. Not when the cores opened. Before.","asked":"And the reading jumped when you gave {beast} the choice. Not when the cores opened. Before."}
 
+## Things Vesper says while walking around, once there is a door.
+const BARKS = {
+	"town":["Maren gave me a fish. Then she said it was for the cat. There is no cat.","Everyone here is very tall.","That chimney is warm. I checked.","Orrin talks to his cups. They don't answer. I listened.","Can we live here? We do? Good."],
+	"wilds":["I was born near here. I don't remember it. I was an egg.","That tree looks like a bigger tree.","Something is watching us. It's a squirrel.","I'm not scared. I'm just walking close.","You walk loudly.","Do Thornbacks taste like thorns?"],
+	"vault":["It's quiet here. The good kind and the bad kind.","My head is on that wall. Lots of my heads.","It smells like nobody."],
+	"tide":["Still wet.","The water says hello. It says it very slowly.","I could swim. I just don't want to."]
+}
+
 static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array:
 	var memory=""
 	for key in MEMORIES:
@@ -320,7 +411,10 @@ static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array
 	elif marks.get("left",false)==true: husk="And a crate of black, empty cores? You were right not to touch them. Cores don't end up like that by themselves. Somebody emptied them."
 	var hollow="Nothing like this is written in any book I own. I've checked. I own a great many books."
 	if marks.get("v_hollow",false)==true: hollow="And that Thornback. A beast can't stand up without its core, let alone fight. So either I'm wrong about how beasts work, or somebody has found a way to make them keep going. I'd much rather be wrong."
-	var words={"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
+	var kindness="You always wait for me. I noticed. I didn't have a way to say it."
+	if marks.get("here",false)==true: kindness="You said you were right there. I checked. You were."
+	elif marks.get("waited",false)==true: kindness="You waited. Everybody else says \"now\". You didn't say anything. I liked that."
+	var words={"kindness":kindness,"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

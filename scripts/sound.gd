@@ -7,7 +7,7 @@ const MUSIC_DB = -4.0
 const SONG_DB = {"title":4.0,"explore":1.0,"battle":-2.0}
 const FADE = 1.1
 const VARIANTS = {"step_grass":3,"step_stone":3,"step_wood":3,"swing":2,"hit":2}
-const EFFECTS = ["tap","back","confirm","pickup","coins","heal","swing0","swing1","hit0","hit1","wood_hit","hurt","block","perfect","counter","dodge","claw","slam","growl","roar","creak","fire_cast","fire_hit","forge","victory","defeat","awaken",
+const EFFECTS = ["tap","back","confirm","pickup","coins","heal","swing0","swing1","hit0","hit1","wood_hit","hurt","block","perfect","counter","dodge","claw","slam","growl","roar","creak","fire_cast","fire_hit","tide_cast","tide_hit","wheel","forge","victory","defeat","awaken",
 	"step_grass0","step_grass1","step_grass2","step_stone0","step_stone1","step_stone2","step_wood0","step_wood1","step_wood2"]
 const LOOPS = ["title","explore","battle","river","forest"]
 const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_stone":-15.0,"step_wood":-14.0,"swing":-8.0,"dodge":-6.0,
@@ -107,7 +107,10 @@ func scene(mode:String,hero_x:float,delta:float) -> void:
 func step_on(surface:String) -> void:
 	play("step_"+surface,1.0,.09)
 
+var _tide: float = 0.0
+
 func begin_duel() -> void:
+	_tide=0.0
 	_swings=0
 	_evade=0.0
 	_cast=0.0
@@ -122,8 +125,13 @@ func listen(duel) -> void:
 	if duel.cast>_cast:
 		play("fire_cast")
 		if duel.cast_hit: play("fire_hit",1.0,.04)
+	if duel.tide_cast>_tide:
+		play("tide_cast")
+		if duel.tide_hit: play("tide_hit",1.0,.04)
+	_tide=duel.tide_cast
 	if duel.warning>_warning:
 		if wooden: play("creak",.8 if duel.heavy else 1.0)
+		elif duel.lunging: play("growl",1.38,.02)
 		elif duel.heavy: play("roar",.80 if boss else 1.0)
 		else: play("growl",.72 if boss else 1.0)
 	_swings=duel.strike_index
@@ -133,6 +141,10 @@ func listen(duel) -> void:
 	for event in duel.effects:
 		if event.age!=0.0: continue
 		match event.kind:
+			"shell_break":
+				play("perfect",.62)
+				play("tide_hit",.75)
+			"shell_up": play("tide_cast",.72)
 			"ignite":
 				play("roar",.62)
 				play("fire_hit",.7)

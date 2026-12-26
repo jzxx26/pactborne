@@ -148,7 +148,15 @@ def gear():
     return i
 
 
-order = [sword, shield, evade, ember, heal, door, lock, pouch, gear]
+def tide():
+    i = blank()
+    paint(i, poly([(20, 2), (27, 13), (32.5, 22), (32, 30), (27, 36), (20, 38), (13, 36), (8, 30), (7.5, 22), (13, 13)]), [(20, 62, 104), (30, 98, 146), (52, 142, 188), (104, 192, 222), (196, 238, 246)], 9)
+    paint(i, stroke([(11, 25), (16, 21), (21, 25), (26, 21), (30, 24)], 2.6), [(214, 246, 250), (255, 255, 255)], 2, False)
+    paint(i, stroke([(13, 31), (18, 27.5), (22, 31), (27, 28)], 2.2), [(150, 216, 234), (214, 246, 250)], 2, False)
+    return i
+
+
+order = [sword, shield, evade, ember, heal, door, lock, pouch, gear, tide]
 S = 3
 sheet = np.zeros((N * S + 8, (N * S + 8) * len(order), 4), np.uint8)
 for k, make in enumerate(order):

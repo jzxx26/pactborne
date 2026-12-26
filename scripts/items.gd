@@ -3,11 +3,12 @@ extends RefCounted
 const DEFINITIONS = {
 	"core_ember": {"name":"Fire core", "core":true, "affinity":"ember"},
 	"core_earth": {"name":"Earth core", "core":true, "affinity":"earth"},
+	"core_water": {"name":"Water core", "core":true, "affinity":"water"},
 	"core_legacy": {"name":"Legacy core", "core":true, "affinity":""},
 	"twig": {"name":"Weathered twig", "core":false},
 	"herb": {"name":"Wildleaf herb", "core":false},
 }
-const CORE_IDS = ["core_earth","core_legacy","core_ember"]
+const CORE_IDS = ["core_earth","core_water","core_legacy","core_ember"]
 
 static func item_name(id: String) -> String:
 	return DEFINITIONS.get(id,{}).get("name",id)

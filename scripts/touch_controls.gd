@@ -4,7 +4,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 ## Built by tools/build_ui_icons.py: 120px cells with 4px gutters.
 const ICON_SHEET = preload("res://assets/ui/icons.webp")
-const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear"]
+const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear","tide"]
 const STICK_RADIUS = 88.0
 const STICK_DEAD = .14
 const STICK_FULL = .82
@@ -57,6 +57,7 @@ static func cluster(safe:Rect2,scale:float=1.0,left_handed:bool=false) -> Dictio
 		"interact":[Vector2(-14,-14),70.0],
 		"strike":[Vector2.ZERO,68.0],
 		"command":[Vector2(-154,18),50.0],
+		"tide":[Vector2(-250,-44),44.0],
 		"evade":[Vector2(-120,-98),50.0],
 		"guard":[Vector2(-6,-156),50.0],
 		"heal_core":[Vector2(10,-268),42.0]
