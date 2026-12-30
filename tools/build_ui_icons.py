@@ -156,7 +156,36 @@ def tide():
     return i
 
 
-order = [sword, shield, evade, ember, heal, door, lock, pouch, gear, tide]
+def stone():
+    """A faceted rock with two scales of light on it: Earth, held up as a shield."""
+    i = blank()
+    ROCK = [(64, 50, 40), (104, 82, 62), (148, 120, 88), (190, 160, 120), (228, 204, 164)]
+    paint(i, poly([(9, 12), (19, 3), (30, 6), (37, 18), (34, 30), (24, 38), (11, 35), (3, 24)]), ROCK, 8)
+    paint(i, poly([(11, 13), (19, 5.5), (28, 8), (22, 17), (13, 19)]), ROCK[2:], 3, False)
+    paint(i, poly([(22, 17), (28, 8), (34.5, 18), (31, 27), (24, 25)]), ROCK[1:4], 3, False)
+    paint(i, stroke([(13, 19), (22, 17), (24, 25), (17, 34)], 1.6), [ROCK[0]], 1, False)
+    paint(i, stroke([(24, 25), (32, 28)], 1.6), [ROCK[0]], 1, False)
+    paint(i, disc(11, 32, 4, 2.4) | disc(6.5, 26, 2.6, 2), LEAF[1:4], 2, False)
+    return i
+
+
+def small():
+    """The companion, coiled small enough to fit a hand."""
+    i = blank()
+    SCALE = [(24, 24, 32), (42, 42, 54), (68, 68, 82), (108, 106, 118), (170, 166, 172)]
+    t = np.linspace(.35, 2 * np.pi + .9, 50)
+    r = np.linspace(14.5, 9.5, 50)
+    paint(i, stroke([(20 + a * np.cos(b), 23 + a * .72 * np.sin(b)) for a, b in zip(r, t)], 6.0), SCALE, 4)
+    paint(i, stroke([(24, 26), (18, 24), (17, 17), (22, 12)], 5.6), SCALE, 4)
+    paint(i, poly([(17, 8), (25, 5), (34, 9), (35, 13), (26, 17), (18, 15)]), SCALE, 5)
+    paint(i, disc(27, 10, 1.7), FIRE[2:], 1, False)
+    for k in range(5):
+        a = 1.1 + k * .42
+        paint(i, disc(20 + 14 * np.cos(a), 24.6 + 10.4 * np.sin(a), 1.5), FIRE[:3], 1, False)
+    return i
+
+
+order = [sword, shield, evade, ember, heal, door, lock, pouch, gear, tide, stone, small]
 S = 3
 sheet = np.zeros((N * S + 8, (N * S + 8) * len(order), 4), np.uint8)
 for k, make in enumerate(order):
