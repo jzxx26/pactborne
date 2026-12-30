@@ -1105,6 +1105,7 @@ func finish_element() -> void:
 	if mode!="fight": return
 	if way>=0:
 		ready_element = loadout()[way]
+		model.marks["flicked"] = true
 		sound.play("tap",1.3,.02)
 	elif not moved and brief: combat_press(ELEMENTS[ready_element].action if not loadout().is_empty() else "command")
 
@@ -2381,6 +2382,11 @@ func draw_element_button() -> void:
 	# With company on the rim, the button's own key moves out of the way.
 	if not touch_mode: Touch.key_badge(self,at+Vector2(0,(spot[1]+6)*(1.0 if list.size()>1 else -1.0)),settings.bindings.label(kit.action))
 	if list.size()<2: return
+	if touch_mode and not held and model.marks.get("flicked",false)!=true:
+		# Shown until it has been done once.
+		var card=Rect2(at+Vector2(-spot[1]-306 if not settings.left_handed else spot[1]+36,-26),Vector2(270,52))
+		panel(card,Color(.06,.12,.14,.90),GOLD,9)
+		ct(card.get_center()+Vector2(0,7),"Hold, then flick to change",19,TEXT)
 	var way=element_flick() if held else -1
 	var open:bool=held and (element_age>=Touch.PETAL_DELAY or way>=0)
 	if open: draw_circle(at,(Touch.PETAL_REACH+Touch.PETAL_SIZE+8)*scale,Color(.02,.05,.06,.62))

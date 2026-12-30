@@ -775,7 +775,8 @@ func test_element_button(g) -> void:
 		d.spell_cd=0;d.tide_cd=0;d.stone_cd=0;d.stamina=100;d.evade=0;d.hp=60;g.queued_time=0
 	check(g.loadout()==["ember","water","earth"],"Elements sit in the order they were learned")
 	reset.call();tap.call(spot,spot);check(d.casts==1 and d.tides==0,"A tap uses the ready element")
-	reset.call();tap.call(spot,spot+Vector2(4,-60));check(g.ready_element=="water" and d.tides==0,"A flick up makes Tide ready and spends nothing")
+	var taught=g.model.marks.get("flicked",false)==false
+	reset.call();tap.call(spot,spot+Vector2(4,-60));check(taught and g.model.marks.flicked==true,"The hint to flick goes away once it has been done");check(g.ready_element=="water" and d.tides==0,"A flick up makes Tide ready and spends nothing")
 	tap.call(spot,spot);check(d.tides==1,"The next tap sends it")
 	reset.call();tap.call(spot,spot+Vector2(70,8),.4);check(g.ready_element=="earth","Held or quick, a flick right is Stone")
 	tap.call(spot,spot);check(d.stone>0,"And a tap raises it")
