@@ -1,6 +1,6 @@
 # Pactborne — Story Bible
 
-**Canon status:** Locked beats below are from the project discussions; all proposed names, factions, events and twists beyond those beats are provisional. This is the original Pactborne setting, not a retelling of an existing series. Write all final dialogue, characters, level layouts and cinematics for this world.
+**Canon status:** Locked beats below are from the project discussions; names, events and twists beyond those beats are provisional unless marked decided. This is the original Pactborne setting, not a retelling of an existing series. Write all final dialogue, characters, level layouts and cinematics for this world.
 
 ## Logline
 
@@ -80,37 +80,63 @@ Current prototype broadly covers this arc. Final quest beats and boss context ar
 - **Regional climax:** the Ember Sentinel tests the combination of weapon skill, dodging and mastery. The player wins through preparation/timing, not scripted invulnerability. A discovery in the aftermath points toward the ancient chamber or tainted-core supply chain.
 - **Next frontier:** quest line and a revisitable region open. Earlier forage routes, rival encounters, training, exploration and side quests remain available.
 
-## 4. Supporting cast and factions (proposed)
+## 4. Supporting cast and factions
 
-Introduce recurring people gradually. The names below besides existing Ivara/Nox are placeholders, not approved canon.
+Settled with the owners on 30 December 2026. **Decided** means they said it or approved it. **Pick** means it was proposed for them and they can still change it. People without a name here have none yet: do not invent one in passing.
 
 | Role | Story function |
 | --- | --- |
-| Researcher | Studies the unclassified pact, offers tools/trials, wrestles with whether discoveries should be public. |
-| Rival summoner | Strong normal affinity but restricted core supply. Wants a valuable matching core and must choose between competition and cooperation. Not necessarily evil. |
-| Fellow adventurer / close ally | Independent goals, companion and earned abilities; growing trust, possible romance only if characters have believable chemistry. Later cooperation enables challenges no individual can solve. |
-| Guardian serpent | Ties rescue to ancient history. Reveals only knowledge she plausibly holds; cannot solve every mystery. |
-| Core traders / industrial council | Must keep Lantern Compact settlements powered. Industry and summoners compete for cores, creating trade tension and competing objectives. |
-| Covert research faction | Human antagonists abusing corrupted cores to control beasts and develop an adaptable living power source; some participants believe they are preventing a looming energy crisis. |
+| Master Ivara (decided) | Teaches at the academy and runs the trials. Knows how strong the companion is, and knows when the pair go into the last cave. |
+| The classmate with the Air beast (decided) | Trial partner, then an ally to the end, with her own beast and abilities. Romance is the player's choice at any time and never changes the main story. No name yet. |
+| The mocking classmate (decided) | The family's son and the human villain. His mocking stays within a few short scenes, and he is revealed early, well before Darkness. No name yet. |
+| The family (decided) | Secretly breeds a beast with an Abyss core, and controls the man-made cave of the finale. They supply the town's lamps, which is where chapter three's stamp leads; that chapter's text names nobody. No name yet. |
+| The man in grey (pick) | Works for the family. Empties cores to feed the beast, tells them about the companion, and turns late. |
+| Orrin (decided) | Guides awakenings for many students, the player included, and tells nobody anything about any of them. |
+| Guardian serpent | Ties the rescue to ancient history. Reveals only what she plausibly knows; cannot solve every mystery. |
 
-## 5. Long-form campaign (outline, provisional)
+- Everyone at the academy is 18 or older (decided).
+- Only Ivara, the classmate with the Air beast and Orrin know how strong the companion is. Everyone else believes F rank (decided). The man in grey also knows, from chapters two and three, and that is how the family finds out (pick).
 
-Only the first region is presently playable. Acts are a narrative scaffold, not fixed game milestones. Primary affinity count/order beyond Fire is flexible; Light and Darkness take independent challenges.
+## 5. The campaign
 
-| Act | Story purpose and gameplay |
-| --- | --- |
-| I — The Serpent's Debt / A Spark Earned | Playable rescue, hatching, pact, underdog survival, first Fire trial, first regional boss. |
-| II — Beyond the River | New terrain and creatures, first travel barriers, Water and/or Earth quest lines. Water opens communication with Nox; Earth allows Nox to grow or shrink for puzzles, shelter and access. Human and companion start to know each other as personalities. |
-| III — A World of Cores | Explore more settlements, industry and trade competition; rivals and faction relationships become consequential. Air/Lightning and other quests offer movement and infrastructure puzzles. Discover evidence of unnatural core contamination. |
-| IV — Echoes of the Chamber | Return to old sites with new abilities; uncover records of a pre-Compact civilization studying unaligned cores, remnants of the guardian's history and the precursor to the modern crisis. Other primary or secondary affinities can grow through earned quests. |
-| V — Two Faces of Power | Separate Light and Darkness awakenings. Light purifies/reveals; Darkness absorbs and manipulates shadows. Darkness requires its own deeper trial (a shadowed cavern is an option), rather than unlocking automatically with Light. Confront the ethics of weaponizing adaptability. |
-| VI — The Unbound Engine | A human research faction seeks the companion because it can accept otherwise incompatible elements. Its work has destabilized an ancient construct or living organism that draws on corrupted cores. Investigations and rescues expose the supply network and the faction's motives. The ultimate threat's power grows with the energy it consumes. |
-| VII — A Chosen Bond | Climactic multi-stage expedition: protect civilians/allies, disable the power network, resist corruption, and solve a coordination challenge requiring trained affinities. The player and allies must cooperate rather than Nox instantly becoming omnipotent. Resolve aftermath, fate of the antagonists and guardian's history. |
+Ten chapters in an agreed order. The first three are in the game. Everything after them is an outline: each chapter waits until the owners have played and approved the one before it, and they want more new places along the way.
 
-### Ancient history and final conflict — writing direction
-The guardian has a genuine relationship to the ancient system or civilization that safeguarded the egg. Possible original explanation: the empty chamber was built as a containment and preservation site to prevent elemental contamination; the guardian's ancestors maintained it. An erased record points to an earlier failure to handle multiple affinities. **Do not treat this proposed explanation as approved canon.** Leave mysteries open until the writers agree.
+### The spine (decided)
+- The player studies at an awakening academy. The companion reads as empty and F rank, so classmates look down on them.
+- An empty core can take in any element. That is why one family wants the companion.
+- To make its Abyss beast all-powerful, the family must sacrifice a beast that holds every element.
+- The ancient rooms were guarded so that nobody would ever wake them all, because that would create exactly such a beast.
+- The finale is in a man-made cave the family controls. All of the companion's powers are used at once. The Abyss beast dies, and the family fight and die.
 
-The antagonist's interest in a Null-affinity beast has a simple mechanical motive: a core that can receive any alignment would be a universal power interface. Corrupted cores and the ancient device threaten creatures and core-dependent society, giving the protagonist stakes beyond rank. The crisis may eventually require synchronized elemental actions, e.g. different allies hold stabilization points while Nox protects the protagonist and executes multi-element commands. Design the finale around mastered abilities, teamwork and the trade-off between destroying something powerful and preventing greater harm. The exact final boss, gate/engine mechanics, hostage or rescue plots, number of simultaneous affinities and ending are **not yet locked**. They must be original and consistent with open-ended elemental progression, not copied from source inspiration.
+| # | Element | Place | What happens | State |
+| --- | --- | --- | --- | --- |
+| 1 | Fire | Brackenreach, the Wilds | Rescue, egg, pact, Fire, the Ember Sentinel. | In the game |
+| 2 | Water | The Drowned Hall | The companion speaks, the Tide Warden, the man in grey. | In the game |
+| 3 | Earth | The Rooted Cave | The guardian serpent, Stone and Small, the Hollow Warden, the stamped lamp. | In the game |
+| 4 | Lightning | The academy in Brackenreach | A mock trial: Ivara sends students into a chamber in pairs, and the player's partner is the classmate with the Air beast. First scenes with the classmate who mocks them. | Outline |
+| 5 | Air | A new town | Her beast helps the companion learn Air. The mocking classmate is revealed as the family's son at the end (pick). | Outline |
+| 6 | Wood | A new place | More signs of the family. From here the companion can awaken main elements without Orrin (pick). | Outline |
+| 7 | Metal | A new place | More signs of the family. | Outline |
+| 8 | Light | The academy's chamber | The real trial begins. Light awakens on its own. | Outline |
+| 9 | Darkness | The same chamber | Darkness awakens separately. The pair notice a restricted area. | Outline |
+| 10 | All | The family's man-made cave, past the restricted area | After the trials the pair go in, with Ivara's knowledge, and end it. | Outline |
+
+The order is agreed. The timing of Wood and Air is a pick the owners may move.
+
+### Rules for powers (decided)
+- Orrin's help is needed for the first few elements. After that the companion can awaken a new main element alone, but only main elements.
+- Extra powers that control or decay a beast, such as poison or chemicals, are optional and come only through Orrin's research.
+- Darkness and Abyss are different. Darkness can absorb Abyss and cannot cancel it. Light cancels it.
+- Only the companion can destroy an Abyss core, and only once Light is mastered. The game must enforce this, not just the story.
+
+### The finale (decided)
+- Darkness holds the Abyss, Light cancels it, and all the powers together finish the beast. It is not yet at full strength, which is why it can be beaten.
+- Do not use Air as a shield around the pair: that moment belongs to another story.
+
+### To settle when the chapters get there
+- Chapters one to three show Brackenreach with no classmates on screen, so chapter four needs a short, natural way into the academy.
+- The companion talks from chapter two on. Either the town has a reason not to notice, or it stays quiet around others.
+- Names for the classmate with the Air beast, the villain, the family and the new places.
 
 ## 6. Writing and narrative implementation
 
