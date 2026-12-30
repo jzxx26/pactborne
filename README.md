@@ -3,10 +3,13 @@
 An original, offline mobile action RPG in Godot 4. Landscape exploration, a bonded creature, side-view tactical combat, training, healing, and earned elemental mastery.
 
 ## Run
-Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a joystick that forms wherever your left thumb lands, items collected by walking over them, contextual interactions, and action buttons fanned around the right thumb (hold to retreat). On PC the buttons show their keys, and Settings > Controls changes any of them. Defaults: WASD / arrows to move, E to interact, right click (or left click on the scene, or J) to strike, Q for Ember, Space to guard, Shift to evade (hold left/right to choose the direction), F to heal, C to switch core, hold X to retreat, Tab for the terminal, Esc for the menu, F11 for fullscreen. 
+Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a joystick that forms wherever your left thumb lands, items collected by walking over them, contextual interactions, and action buttons fanned around the right thumb (hold to retreat). On PC the buttons show their keys, and Settings > Controls changes any of them. Defaults: WASD / arrows to move, E to interact, right click (or left click on the scene, or J) to strike, Q for Ember, R for Tide, T for Stone, Space to guard, Shift to evade (hold left/right to choose the direction), F to heal, C to switch core, hold X to retreat, Tab for the terminal, Esc for the menu, F11 for fullscreen. 
 
 ## v1.0.0 — Chapter One
 The first release covers Brackenreach, the Wilds and the full Fire path: awakening, mastery to 100 and the Ember Sentinel. It includes sprite-rig animation, a pixel-art river and arched bridge, touch controls that form under your thumbs, an in-game field guide, settings, save backups and save codes, and original synthesized sound and music. The prologue, "The Serpent's Debt", is playable. Other affinities and further regions are planned, not included. Signing and publishing: [docs/RELEASE.md](docs/RELEASE.md).
+
+## v1.8.0 — Chapter Three
+"What the Roots Answer" follows Chapter Two (Water). Go to the infirmary once the river's story is told. It adds the Rooted Cave, the Earth awakening, a small companion you steer yourself, and Stone, which holds what a guard alone can't. One button now holds every element: tap to use the one shown, or hold and flick towards another to change it. On a keyboard each element keeps its own key (Q, R, T).
 
 ## Game loop
 Name your character (the field and Confirm stay at the top for landscape keyboard use), follow the opening story and name your beast when it hatches (returning players keep progress and supply any missing names). Explore the continuous Brackenreach and Wilds map, cross the bridge, practice at the arena, and visit Master Ivara. Approach visible creatures to challenge them, or avoid combat and search for pickups: twigs, herbs, coins and an occasional core. Your companion has zero combat abilities until Fire is awakened. Return to the lab to study cores and awaken Fire. Continue hunting to build mastery (100 maximum); face the Ember Sentinel once ready. Boss completion is separate from mastery, and future affinities are not yet playable. Infirmary restores health and injuries. The personal terminal tracks objectives, boss completion and mastery. Combat uses procedural articulated animations, dodge rolls, enemy windups and impact effects. Progress is stored on-device.
@@ -36,7 +39,7 @@ v0.2.6 caches ground, shadow and low-vegetation geometry into visible mesh chunk
 The Actions workflow imports the game, runs a headless smoke test and produces Linux, Windows, and Android builds using Godot 4.8. Download the artifacts from a successful Actions run. On Fedora, unzip the Linux artifact, make the binary executable with `chmod +x Pactborne.x86_64`, then launch it with `./Pactborne.x86_64`. On Windows, unzip and launch Pactborne.exe. On Android, sideload the APK. Debug signing uses a cached development key (not for production); if the cache is reset, uninstall the previous APK before installing the next version, which will remove local saves. Production signing, store deployment, and final art/cinematics are separate milestones.
 
 ## Scope
-This is Chapter One, not the complete nine-element campaign. See the [roadmap](docs/ROADMAP.md) for what comes next.
+This is Chapters One to Three, not the complete nine-element campaign. See the [roadmap](docs/ROADMAP.md) for what comes next.
 
 ## Contributor / agent handoff
 

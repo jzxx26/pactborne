@@ -6,6 +6,9 @@ extends RefCounted
 ## and restores it, so rigs can be mixed freely with depth-sorted scenery.
 const TEX = preload("res://assets/woodland/rigs.webp")
 const PARTS = preload("res://scripts/rig_atlas.gd").PARTS
+# The Rooted Cave's beasts share the Thornback's outline, so they share its rig.
+const CAVE = preload("res://assets/woodland/cave.webp")
+const CAVE_PARTS = preload("res://scripts/cave_atlas.gd").PARTS
 const DOWN = PI*.5
 
 # --- Hero -----------------------------------------------------------------
@@ -134,23 +137,24 @@ static func _cape(c:CanvasItem,torso:Transform2D,pose:Dictionary,t:float,tint:Co
 # UVs and indices never change, so each grid is laid out once.
 static var _grids: Dictionary = {}
 
-static func _grid(src:Rect2,columns:int,rows:int) -> Array:
-	if _grids.has(src): return _grids[src]
+static func _grid(src:Rect2,columns:int,rows:int,texture:Texture2D) -> Array:
+	var key=[texture,src]
+	if _grids.has(key): return _grids[key]
 	var uvs=PackedVector2Array()
 	var indices=PackedInt32Array()
-	var sheet=TEX.get_size()
+	var sheet=texture.get_size()
 	for y in range(rows):
 		for x in range(columns):
 			uvs.append((src.position+src.size*Vector2(x/float(columns-1),y/float(rows-1)))/sheet)
 			if x<columns-1 and y<rows-1:
 				var i=y*columns+x
 				indices.append_array(PackedInt32Array([i,i+1,i+columns+1,i,i+columns+1,i+columns]))
-	_grids[src]=[indices,uvs]
-	return _grids[src]
+	_grids[key]=[indices,uvs]
+	return _grids[key]
 
-static func _mesh(c:CanvasItem,points:PackedVector2Array,src:Rect2,columns:int,rows:int,tint:Color) -> void:
-	var grid=_grid(src,columns,rows)
-	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),grid[0],points,PackedColorArray([tint]),grid[1],PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
+static func _mesh(c:CanvasItem,points:PackedVector2Array,src:Rect2,columns:int,rows:int,tint:Color,texture:Texture2D=TEX) -> void:
+	var grid=_grid(src,columns,rows,texture)
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),grid[0],points,PackedColorArray([tint]),grid[1],PackedInt32Array(),PackedFloat32Array(),texture.get_rid())
 
 # --- Front/back walking ---------------------------------------------------
 const FRONT_ORIGIN = {"down0":Vector2(149,317),"down1":Vector2(173,321),"down2":Vector2(173,321),"down3":Vector2(173,321),
@@ -238,7 +242,8 @@ static func beast(c:CanvasItem,name:String,feet:Vector2,scale_size:float,face:fl
 		if w>0.0: q+=paws[_skin_limb[i]]*w
 		points[i]=q+core*_skin_body[i]
 	c.draw_set_transform_matrix(parent*base)
-	_mesh(c,points,PARTS[name][0],BEAST_COLUMNS,BEAST_ROWS,tint)
+	var carved=CAVE_PARTS.has(name)
+	_mesh(c,points,CAVE_PARTS[name] if carved else PARTS[name][0],BEAST_COLUMNS,BEAST_ROWS,tint,CAVE if carved else TEX)
 	c.draw_set_transform_matrix(parent)
 	return base*(head*BEAST_EYE+Vector2(-pose.surge,pose.crouch))
 
@@ -268,3 +273,50 @@ static func snake(c:CanvasItem,feet:Vector2,scale_size:float,face:float,awakened
 	_mesh(c,points,src,15,4,tint)
 	c.draw_set_transform_matrix(parent)
 	return base*(src.size*Vector2(.97,.33)+Vector2(strike*34.0,-strike*14.0))
+
+# --- The great serpent ----------------------------------------------------
+# Two resting coils and a neck that rises out of them, facing right.
+const SERPENT_COLUMNS = 17
+const SERPENT_ROWS = 13
+const SERPENT_FEET = Vector2(230,360)
+const SERPENT_NECK = Vector2(318,232)
+const SERPENT_EYE = Vector2(414,51)
+static var _neck: PackedFloat32Array
+static var _head: PackedFloat32Array
+
+## `reach` moves the raised neck, `bow` turns it, `coil` breathes in the body
+## and `sink` (0..1) lowers all of it through the floor.
+static func serpent_pose(t:float) -> Dictionary:
+	return {"reach":Vector2(5.0*sin(t*1.3),3.0*sin(t*2.1)),"bow":.030*sin(t*1.3-.6),"nod":.05*sin(t*1.7),"coil":3.0*sin(t*2.1),"sink":0.0}
+
+## Head laid down on its own coils.
+static func serpent_rest(amount:float) -> Dictionary:
+	return {"reach":Vector2(-6,92)*amount,"bow":.62*amount,"nod":-.38*amount,"coil":7.0*amount,"sink":0.0}
+
+static func serpent(c:CanvasItem,feet:Vector2,scale_size:float,face:float,pose:Dictionary,t:float,tint:Color=Color.WHITE,parent:Transform2D=Transform2D.IDENTITY) -> Vector2:
+	var src:Rect2=CAVE_PARTS.warden
+	if _neck.is_empty():
+		for y in range(SERPENT_ROWS):
+			for x in range(SERPENT_COLUMNS):
+				var q=src.size*Vector2(x/float(SERPENT_COLUMNS-1),y/float(SERPENT_ROWS-1))
+				_neck.append(smoothstep(236.0,96.0,q.y)*smoothstep(226.0,276.0,q.x+maxf(0.0,150.0-q.y)*.5))
+				_head.append(smoothstep(318.0,372.0,q.x)*smoothstep(150.0,104.0,q.y))
+	var bend=around(SERPENT_NECK,pose.bow)
+	var nod=around(Vector2(352,70),pose.nod)
+	var floor_y=SERPENT_FEET.y+18.0
+	var points=PackedVector2Array()
+	for i in range(_neck.size()):
+		var q=src.size*Vector2((i%SERPENT_COLUMNS)/float(SERPENT_COLUMNS-1),(i/SERPENT_COLUMNS)/float(SERPENT_ROWS-1))
+		var w=_neck[i]
+		if _head[i]>0.0: q=q.lerp(nod*q,_head[i])
+		if w>0.0: q=q.lerp(bend*q+pose.reach,w)
+		var low=1.0-w
+		q.y+=pose.coil*low*smoothstep(360.0,180.0,q.y)
+		q.x+=sin(t*1.9+q.y*.03)*1.8*low
+		q.y=minf(q.y+pose.sink*420.0,floor_y) if pose.sink>0.0 else q.y
+		points.append(q)
+	var base=Transform2D(0.0,feet)*Transform2D(Vector2(face*scale_size,0),Vector2(0,scale_size),Vector2.ZERO)*Transform2D(0.0,-SERPENT_FEET)
+	c.draw_set_transform_matrix(parent*base)
+	_mesh(c,points,src,SERPENT_COLUMNS,SERPENT_ROWS,tint,CAVE)
+	c.draw_set_transform_matrix(parent)
+	return base*(bend*(nod*SERPENT_EYE)+pose.reach+Vector2(0,pose.sink*420.0))

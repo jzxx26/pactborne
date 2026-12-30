@@ -32,6 +32,19 @@ const TIDE = [
 	{"id":"drown","goal":"Explore the hall beneath the river.","place":"sluice"},
 	{"id":"ashore","goal":"Tell Orrin what happened under the river.","site":"lab","talk":"ashore"}
 ]
+## Chapter Three, "What the Roots Answer".
+const ROOTS = [
+	{"id":"scratch","goal":"Something is scratching at Maren's door.","site":"heal","talk":"scratch"},
+	{"id":"hill","goal":"Follow the young serpent to the Root Stone.","place":"cave"},
+	{"id":"cave","goal":"Find the guardian serpent in the cave by the Root Stone.","place":"cave"},
+	{"id":"lamp","goal":"Show Orrin the broken lamp.","site":"lab","talk":"lamp"}
+]
+const CAVE = Vector2(2324,1812)
+const ROOTS_NEEDS = {"e_roots":[],"e_root":["e_roots"],"e_slab":["e_root"],"e_met":["e_slab"],"e_stoneback":["e_met"],"e_awake":["e_stoneback"],"e_quiet":["e_awake"],
+	"e_fetch":["e_quiet"],"e_nook":["e_quiet"],"e_coil":["e_nook"],"e_chest":["e_coil"],"e_stone":["e_quiet"],"e_wedge":["e_stone"],
+	"e_faced":["e_wedge"],"e_warden":["e_faced"],"e_bit":["e_warden"],"e_rest":["e_bit"]}
+# The way the young serpent leads, from Maren's step to the hill.
+const LEAD = [Vector2(1010,1150),Vector2(1092,1116),Vector2(1094,950),Vector2(1170,852),Vector2(1510,850),Vector2(1930,842),Vector2(2176,866),Vector2(2166,1120),Vector2(2196,1350),Vector2(2150,1600),Vector2(2160,1800),Vector2(2262,1822)]
 const SLUICE = Vector2(1160,1050)
 const TIDE_NEEDS = {"t_gate":[],"t_husk":["t_gate"],"t_seal1":["t_husk"],"t_stalker":["t_gate"],"t_seal2":["t_stalker"],"t_chest":["t_gate"],
 	"t_awake":["t_seal1","t_seal2"],"t_warden":["t_awake"],"t_stranger":["t_warden"]}
@@ -48,10 +61,10 @@ const STONES = [
 ]
 const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
 const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
-const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent","stranger":"Man in grey"}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent","stranger":"Man in grey","warden":"Hollow Warden"}
 
 static func find(id:String) -> Dictionary:
-	for step in PROLOGUE+RUIN+TIDE:
+	for step in PROLOGUE+RUIN+TIDE+ROOTS:
 		if step.id==id: return step
 	return {}
 
@@ -75,6 +88,45 @@ static func tide_goal(marks:Dictionary) -> String:
 	var seals=int(marks.get("t_seal1",false)==true)+int(marks.get("t_seal2",false)==true)
 	if seals==2: return "The inner gate is open. Go north."
 	return "Wake both seals to open the inner gate (%d/2)." % seals
+
+static func cave_goal(marks:Dictionary) -> String:
+	var has=func(key): return marks.get(key,false)==true
+	if has.call("e_rest"): return "Get out into the daylight."
+	if has.call("e_bit"): return "Give the core back to the Hollow Warden."
+	if has.call("e_warden"): return "Someone is behind the fallen rocks."
+	if has.call("e_wedge"): return "The gate is down. Go north."
+	if has.call("e_stone"): return "Two slabs, two lips. Get {beast} to the wedge behind the gate."
+	if has.call("e_quiet"): return "Open the north gate. Stand on a slab, then send {beast} where you can't fit."
+	if has.call("e_stoneback"): return "Go to the basin."
+	if has.call("e_met"): return "Get past Stoneback to the old basin, in the west."
+	if has.call("e_slab"): return "Find the guardian serpent."
+	if has.call("e_root"): return "Find a way past the fallen slab."
+	return "Clear the way north."
+
+## How far along the lead this spot is, and the point at any distance.
+static func lead_length() -> float:
+	var sum=0.0
+	for i in range(LEAD.size()-1): sum+=LEAD[i].distance_to(LEAD[i+1])
+	return sum
+
+static func lead_at(distance:float) -> Vector2:
+	for i in range(LEAD.size()-1):
+		var part=LEAD[i].distance_to(LEAD[i+1])
+		if distance<=part: return LEAD[i].lerp(LEAD[i+1],maxf(0.0,distance)/part)
+		distance-=part
+	return LEAD[-1]
+
+static func lead_near(p:Vector2) -> float:
+	var best=INF
+	var found=0.0
+	var before=0.0
+	for i in range(LEAD.size()-1):
+		var q=Geometry2D.get_closest_point_to_segment(p,LEAD[i],LEAD[i+1])
+		if p.distance_to(q)<best:
+			best=p.distance_to(q)
+			found=before+LEAD[i].distance_to(q)
+		before+=LEAD[i].distance_to(LEAD[i+1])
+	return found
 
 static func after_ruin(id:String) -> String:
 	for i in range(RUIN.size()-1):
@@ -124,6 +176,9 @@ static func places(id:String,marks:Dictionary) -> Array[Dictionary]:
 		"sluice":
 			var ajar:bool=marks.get("t_gate",false)==true
 			list.append({"id":"q_sluice","type":"quest","at":SLUICE,"name":"Old drain","desc":"Wet air breathes out of it." if ajar else "A low stone door, green with age.","verb":"Go in" if ajar else "Open","icon":"door"})
+		"cave":
+			var cleared:bool=marks.get("e_roots",false)==true
+			list.append({"id":"q_cave","type":"quest","at":CAVE,"name":"Cave mouth" if cleared else "Curtain of dead roots","desc":"Level ground, and daylight a good way in." if cleared else "Only something small could slip through.","verb":"Go in" if cleared else "Look","icon":"door" if cleared else "ember"})
 		"bloom":
 			list.append({"id":"q_bloom","type":"quest","at":GLADE,"name":"Lanternbloom","desc":"It glows like a held breath.","verb":"Take","icon":"pouch"})
 	return list
@@ -375,6 +430,152 @@ const TALKS = {
 		["beast","I'm still hungry."],
 		["day","What the River Remembers","Two rooms are awake. The map beneath the thorns shows many more."]
 	],
+	"scratch":[
+		["maren","There's a snake on my step, {player}. He's ruined the paint. I think he's asking for you."],
+		["","The young serpent looks up. He is longer than he was, and there isn't a mark on him. He puts his chin on your boot and leaves it there."],
+		["beast","That's the one who got better. You told me about him."],
+		["maren","He's been there since dawn. Fish, milk, my good stew. He won't eat, and he won't leave."],
+		["you","Where's your mother?"],
+		["beast","He says she went in and didn't come out. He doesn't say it in words. He says it in worried."],
+		["choice",[["\"We're going. Now.\"","e_now","maren","Then take the bandages. No, all of them. Go on."],["\"Show us where.\"","e_show","","He is off the step before you finish the sentence. At the corner he stops, and looks back to see if you're coming."]]],
+		["maren","That serpent has kept out of everybody's way for longer than I've been alive. If she's in trouble, it's real trouble. Be careful, all three of you."]
+	],
+	"root_stone":[
+		["","The Root Stone stands at the foot of a low, rocky hill. Behind it is a cave, closed off by a curtain of dead roots. The young serpent slips between two of them and looks out at you."],
+		["you","\"Water wakes, the sun calls, the roots answer.\" Maren's teacher thought that was about a flower."],
+		["beast","It's about me, isn't it?"],
+		["you","I think it might be."],
+		["beast","It could have just said."],
+		["you","Can you manage the roots? Only the dead ones."],
+		["beast","They're all dead ones. I'll be polite."]
+	],
+	"enter_cave":[
+		["","No steps, no door. The ground goes straight in, packed earth and loose stone, and the daylight goes in with you. It smells of rain."],
+		["beast","Nobody built this."],
+		["you","No. But look at the walls."],
+		["","Grooves run along the rock at the height of your chest, worn smooth. Something very large has been going in and out of here for a very long time."],
+		["beast","There's a grumpy one up ahead. It has roots in it."]
+	],
+	"wedge":[
+		["","A slab of the roof has come down across the way. Beside it there is a crack, about as wide as your hand."],
+		["","The young serpent looks at it, breathes out, and pours himself in."],
+		["beast","He fits. I don't fit. I'm not upset."],
+		["you","Can he see what's holding it up?"],
+		["","Something scrapes on the far side. A stone pops loose. The slab leans, thinks about it, and lies down flat."],
+		["beast","He says it was easy. He's showing off."]
+	],
+	"holding":[
+		["","The guardian serpent is wound around a cracked column of rock in the middle of the cave. Whenever she breathes, grit runs down it."],
+		["mother","You again. You do keep coming back."],
+		["mother","{came}"],
+		["you","Are you hurt?"],
+		["mother","I am holding up the roof. If I let go, it comes down."],
+		["mother","One of my line has guarded this cave since before your town had walls. She stopped answering me. I came in to shout at her. She did not know my voice."],
+		["you","Let go, and we'll run."],
+		["mother","She is still under it."],
+		["","Past the column, a great slab has been dropped across the way north. A wedge of rock holds it there, deep in a crack no wider than two fingers."],
+		["mother","There is a basin to the west, with something bad-tempered asleep in front of it. What it holds would let your small one be smaller still. But ask first. Nobody should take in a thing like that because I am tired."]
+	],
+	"offer":[
+		["","The basin is dry. A man in grey is sitting on the edge of it, dusting off his coat. The lamp beside him glows brown and gold."],
+		["stranger","Before you ask, it wasn't me. A colleague of mine was in a hurry. I'm only here so it isn't wasted."],
+		["you","That's her core. The guard's."],
+		["stranger","Hundreds of years of Earth, already out of the shell. Why use up that little one you're carrying?"],
+		["beast","That's hers."],
+		["stranger","Has it started talking to you yet? Ours did, at two. At three they all went quiet. I've always wondered if yours would."],
+		["choice",[["\"We don't have to do this today.\"","e_today","beast","I know. You always say that. That's why I can."],["\"What do you mean, quiet?\"","e_asked","stranger","I mean I sat up with them. I asked how they were, and wrote down the answers, until there weren't any."]]],
+		["beast","Everybody else got this one for free. I want to see what it's like."],
+		["","{beast} goes past the lamp without looking at it, to the core the two of you won together."]
+	],
+	"quiet":[
+		["","The light sinks into the black scales and stays there. Under your feet, something that has always been a little loose isn't loose any more."],
+		["you","{beast}? What's it like?"],
+		["","{beast} looks at you."],
+		["you","Say something. Say you're hungry."],
+		["","Nothing. It's like calling into a house and hearing only the house."],
+		["stranger","Ah."],
+		["","He writes it down. He doesn't look pleased. Then he picks up his lamp and walks on, by some way through the rocks that you can't see."],
+		["you","That's all right. We'll keep going. I'll do the talking."],
+		["","{beast} draws in, smaller and smaller, until you could close your hand around all of it. Then {beast} waits, for you to say where."]
+	],
+	"left":[
+		["you","There should be a loose rock on your left. If you can hear me."],
+		["","Nobody answers. The rock moves."]
+	],
+	"gate":[
+		["","The wedge comes out. The whole slab drops into the floor, with a noise you feel in your teeth."],
+		["you","That was you. That was all you."],
+		["","{beast} comes back along the wall and sits on your boot. That's the only answer there is."]
+	],
+	"facing":[
+		["","She has the guardian serpent's shape, and twice the size. Her eyes are open, with nothing behind them."],
+		["","{beast} has stopped moving."],
+		["you","{beast}, look at me. You had room. She was robbed. It isn't the same thing."],
+		["","{beast} looks at you for a long moment. Then the floor begins to shake."]
+	],
+	"bit":[
+		["","She goes still. She isn't dead. She has only stopped, the way a clock stops."],
+		["","On the far side of the fallen rocks, a brown and gold light is moving away. You can see him between the stones. You can't get to him."],
+		["stranger","Thank you. She would have followed me home."],
+		["you","That's hers! Give it back!"],
+		["","You look down. {beast} isn't beside you. At the foot of the rocks there is a crack, two fingers wide."],
+		["","Somebody yelps. Glass breaks."],
+		["beast","Bit him."],
+		["you","...{beast}?"],
+		["beast","I said I would."],
+		["you","You stopped talking. I thought you were gone."],
+		["beast","It's heavy, Earth. I was holding it. I can't hold it and talk. I can now."],
+		["beast","{held}"],
+		["beast","He tastes like coins."],
+		["","He got away. He left a broken lamp, one glove, and a core the colour of turned earth, still warm."]
+	],
+	"give":[
+		["","You carry the core to her, and set it down where her breath should be. For one breath, she is herself again."],
+		["warden","You are late, little one."],
+		["","The answer comes from the other end of the cave, from somebody who can't let go of a column."],
+		["mother","I am. I'm here now."],
+		["warden","Are they awake?"],
+		["mother","Not all of them."],
+		["warden","Good. Then I can put my head down."],
+		["","She lays it on her own coils, and then she is stone. It happens slowly, from the tail up. It doesn't look as if it hurts."],
+		["","Behind you, the column cracks from top to bottom."]
+	],
+	"roof":[
+		["mother","That is the roof. Out. All of you, out!"],
+		["","She can't hold it by herself any more. You can see that, and so can {beast}."],
+		["beast","Everybody go. I'm doing something."],
+		["","{beast} stops being small, and then doesn't stop. Black coils fill the cave from wall to wall, until the roof is lying on {beast}'s back."],
+		["beast","I'm big now. I don't like it. My tail is outside."],
+		["you","Can you hold it?"],
+		["beast","For a bit. Run faster."],
+		["","You run for the daylight. The guardian serpent pushes her son ahead of her. Behind you, the hill sits down."]
+	],
+	"outside":[
+		["","Out on the grass, everybody counts everybody. Then a snake comes out of the dust, black and ordinary-sized."],
+		["beast","I was big. Did you see? Did everyone see?"],
+		["you","Everyone saw."],
+		["mother","She kept that cave alone. I should have come sooner, and I will think about that for a long time."],
+		["mother","She taught me one thing about our duty. You have woken three of the rooms, so you should have it too."],
+		["mother","We were not set here to protect the rooms from thieves. We were set here so that nobody would ever wake them all."],
+		["you","What happens if somebody does?"],
+		["mother","She did not know. She only knew that the ones who told her were afraid."],
+		["beast","I've had three."],
+		["you","I know. We'll decide about the next one together. We'll decide if there is a next one."],
+		["mother","Then you are already more careful than whoever came for her. Go home, {player}. My son is going to sleep for a week."]
+	],
+	"lamp":[
+		["researcher","You brought me a lamp! It's broken. You brought me a broken lamp. Sit down, and start from the snake on the step."],
+		["","Orrin turns it over. The crate in the vault had its maker's mark scraped off. This one doesn't."],
+		["researcher","I know this stamp. It's on the street lamps. It's on my lamp."],
+		["you","Then who makes them?"],
+		["researcher","I don't know. I've lit that thing every night for eleven years, and I never once turned it over."],
+		["researcher","And he said his others went quiet at three. They went quiet, and they stayed quiet. I think nobody was waiting for them to come back."],
+		["beast","You kept talking to me. It was mostly about rocks."],
+		["you","It's what there was."],
+		["researcher","Nobody was ever meant to wake them all. Then before anyone looks for a fourth, I'd like to know what is burning in there."],
+		["beast","That lamp is looking at us."],
+		["day","What the Roots Answer","Three rooms are awake. Tonight, every lamp in Brackenreach looks a little different."]
+	],
 	"debrief":[
 		["researcher","Slowly. Start again from \"the floor caught fire\"."],
 		["researcher","Rooms under the whole valley, all joined together. And a guard that stood outside until it had forgotten why. Oh, I'm never going to sleep again."],
@@ -396,8 +597,20 @@ const BARKS = {
 	"town":["Maren gave me a fish. Then she said it was for the cat. There is no cat.","Everyone here is very tall.","That chimney is warm. I checked.","Orrin talks to his cups. They don't answer. I listened.","Can we live here? We do? Good."],
 	"wilds":["I was born near here. I don't remember it. I was an egg.","That tree looks like a bigger tree.","Something is watching us. It's a squirrel.","I'm not scared. I'm just walking close.","You walk loudly.","Do Thornbacks taste like thorns?"],
 	"vault":["It's quiet here. The good kind and the bad kind.","My head is on that wall. Lots of my heads.","It smells like nobody."],
-	"tide":["Still wet.","The water says hello. It says it very slowly.","I could swim. I just don't want to."]
+	"tide":["Still wet.","The water says hello. It says it very slowly.","I could swim. I just don't want to."],
+	"cave":["It's warm in here. Not fire warm. Ground warm.","He keeps looking back to see if we're coming.","I can hear her. She's being quiet on purpose.","That rock is just a rock. I asked."]
 }
+## The same, once Chapter Three is over.
+const BARKS_AFTER = {
+	"town":["I can fit in Orrin's cup now. He was still using it.","That lamp is looking at us.","I was big once. Nobody here saw it. You have to tell them.","Maren painted her door. Then she looked at me. It wasn't me."],
+	"wilds":["I'm a normal snake. And also the other things.","He's still scared of the dark. I told him I'm not. That was a lie.","I could be bigger than that tree. I'm not going to."],
+	"cave":["I went inside the wall. It's mostly wall.","It's lower than it was. It holds.","She's still here. She's just not busy any more."]
+}
+
+static func barks(where:String,marks:Dictionary) -> Array:
+	var list:Array=BARKS[where].duplicate()
+	if marks.get("e_rest",false)!=true: return list
+	return BARKS_AFTER.cave.duplicate() if where=="cave" else list+BARKS_AFTER.get(where,[])
 
 static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array:
 	var memory=""
@@ -414,7 +627,13 @@ static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array
 	var kindness="You always wait for me. I noticed. I didn't have a way to say it."
 	if marks.get("here",false)==true: kindness="You said you were right there. I checked. You were."
 	elif marks.get("waited",false)==true: kindness="You waited. Everybody else says \"now\". You didn't say anything. I liked that."
-	var words={"kindness":kindness,"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
+	var came="My son brought you. He was told to stay at home."
+	if marks.get("e_now",false)==true: came="My son says you did not stop to ask questions. He was told to stay at home."
+	elif marks.get("e_show",false)==true: came="My son says you let him lead the way. He was told to stay at home. He is very proud."
+	var held="You kept talking. I followed it."
+	if marks.get("e_today",false)==true: held="You said we didn't have to do it today. I thought about that a lot, in there."
+	elif marks.get("e_asked",false)==true: held="You asked him what quiet was. It isn't empty. It's too full."
+	var words={"came":came,"held":held,"kindness":kindness,"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

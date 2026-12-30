@@ -13,6 +13,7 @@ const STANDS = {"mentor":"ivara","heal":"maren","lab":"researcher"}
 const WOUNDED = Color(1.25,1.45,1.35)
 const YOUNG = Color(1.55,2.15,1.75)
 const MOTHER = Color(1.35,2.05,2.10)
+const Cave = preload("res://scripts/cave.gd")
 const SILVER = Color("#cfeaf2")
 const BLOOM = Color("#ffe7a8")
 
@@ -32,6 +33,8 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	if quest.marks.get("v_gate",false)!=true or quest.get("burn",9.0)<1.6: list.append({"kind":"story","draw":"gate","at":Vector2(2776,262)})
 	else: list.append({"kind":"story","draw":"steps","at":Vector2(2776,250)})
 	if quest.get("drain",false): list.append({"kind":"story","draw":"drain","at":Quests.SLUICE+Vector2(0,-14),"open":quest.marks.get("t_gate",false)==true})
+	if quest.has("son"): list.append({"kind":"story","draw":"son","at":quest.son,"face":quest.get("son_face",1.0)})
+	if quest.get("talk","")=="outside": list.append({"kind":"story","draw":"mother","at":Quests.CAVE+Vector2(118,6)})
 	var at=Quests.order(quest.step)
 	if at>=Quests.order("patrol") and at<=Quests.order("heal"):
 		var threatened:bool=quest.step=="patrol" and quest.marks.get("guarded",false)!=true
@@ -47,7 +50,7 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	return list
 
 static func shadow(c:CanvasItem,world,item:Dictionary) -> void:
-	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0,"gate":120.0,"steps":1.0,"drain":70.0}[item.draw]
+	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"son":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0,"gate":120.0,"steps":1.0,"drain":70.0}[item.draw]
 	Woodland.shadow(c,world.ground_shadow,item.at+Vector2(3,0),Vector2(wide,wide*.36),.8)
 
 static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) -> void:
@@ -60,6 +63,7 @@ static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) ->
 			Woodland.glow(c,world.glow,p-Vector2(0,14),Vector2(190,130),Color(.80,1.0,.82,.20+.03*sin(t*1.7)))
 			var hurt:bool=Quests.order(quest.step)<=Quests.order("heal") and not (quest.get("talk","")=="heal" and quest.line>=1)
 			Rig.snake(c,p+Vector2(0,4),.29,1,false,t*(.45 if hurt else 1.0),.5 if hurt else 1.6,0.0,tint*(WOUNDED if hurt else YOUNG),parent)
+		"son": Rig.snake(c,p+Vector2(0,4),.29,item.face,false,t*1.2,1.7,0.0,tint*YOUNG,parent)
 		"mother": Rig.snake(c,p+Vector2(0,10),.86,-1,false,t*.6,.7,0.0,tint*MOTHER,parent)
 		"menace": Rig.beast(c,"thornback",p,.285,-1,Rig.beast_idle(t*1.4),t,tint,parent)
 		"elder":
@@ -192,5 +196,7 @@ static func portrait(c:CanvasItem,who:String,at:Vector2,face:float,t:float,mood:
 			src.size.y=122
 			c.draw_texture_rect_region(Rig.TEX,Rect2(at+Vector2(-src.size.x,-228+2*sin(t*1.9)),src.size*2.0),src)
 		"mother": Rig.snake(c,at+Vector2(-40,24),2.0,face,false,t*.6,.7,0.0,MOTHER)
+		"warden":
+			Rig.serpent(c,at+Vector2(-150 if face<0 else 150,176),1.42,face,Rig.serpent_pose(t*.6),t*.6,Color(.98,1.0,.92))
 		"beast": Rig.snake(c,at+Vector2(-40,-8),1.5,face,true,t,1.3,.10+.08*sin(t*1.7))
 		"maren","ivara","researcher","stranger": c.draw_texture_rect_region(PEOPLE,Rect2(at+Vector2(-CELL.x,-262+2*sin(t*1.9)),Vector2(CELL.x,140)*2.0),Rect2(CELL.x*INDEX[who],0,CELL.x,140))

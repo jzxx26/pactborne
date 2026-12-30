@@ -27,16 +27,37 @@ const TUNING = {
 	"Tide Warden":{"hp":400.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":225.0,"damage":23.5,"chain":.42,"lunge":.80,"steady":true,
 		"pattern":["light","heavy","combo","lunge","light","heavy"]},
 	"Ember Sentinel":{"hp":420.0,"light":.55,"heavy":.84,"gap":.80,"rest":.56,"heavy_rest":.88,"speed":240.0,"damage":22.0,"chain":.40,"lunge":.64,
-		"pattern":["light","combo","heavy","light","heavy","combo"]}
+		"pattern":["light","combo","heavy","light","heavy","combo"]},
+	# The Rooted Cave. A `quake` shakes the whole floor: only Stone holds it.
+	# Quakes stand at least a full Stone cooldown apart; the tests enforce it.
+	"Rootbound Thornback":{"hp":300.0,"light":.55,"heavy":.80,"gap":.78,"rest":.56,"heavy_rest":.90,"speed":210.0,"damage":23.0,"chain":.40,"lunge":.66,
+		"pattern":["light","combo","heavy","light","triple","heavy"]},
+	"Stoneback":{"hp":480.0,"light":.60,"heavy":.86,"gap":.84,"rest":.60,"heavy_rest":.98,"speed":170.0,"damage":23.5,"chain":.44,"lunge":.86,"steady":true,"quake":1.55,
+		"pattern":["heavy","light","combo","quake","light","heavy","combo","quake"]},
+	"Stone Coil":{"hp":275.0,"light":.54,"heavy":.82,"gap":.74,"rest":.54,"heavy_rest":.90,"speed":240.0,"damage":22.5,"chain":.42,"lunge":.80,"steady":true,"quake":1.45,
+		"pattern":["light","combo","lunge","quake","light","heavy","combo"]},
+	"Hollow Warden":{"hp":780.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":215.0,"damage":24.0,"chain":.42,"lunge":.82,"steady":true,"quake":1.45,"sink":1.05,
+		"pattern":["light","heavy","combo","quake"]}
 }
 # Below half health the Sentinel ignites: faster, and it chains three hits.
 const ENRAGED = {"light":.49,"heavy":.77,"gap":.60,"pattern":["combo","heavy","triple","light","heavy","triple"]}
 # At half health the Warden's shell thickens and it stops being patient.
 const SURGE = {"light":.50,"heavy":.78,"gap":.62,"pattern":["combo","lunge","heavy","triple","light","heavy"]}
+# Half empty, she stops standing still: she sinks, and comes up underfoot.
+const DEEP = {"light":.51,"heavy":.78,"gap":.62,"pattern":["sink","combo","heavy","quake","light","sink","triple","heavy","combo","quake"]}
 const TIDE_REACH = 430.0
 const TIDE_COST = 24.0
 const TIDE_COOLDOWN = 4.0
 const SLOW_TIME = 3.2
+# Stone: the companion's scales cover the player for a moment. While they do, a
+# guard holds against heavy blows, and stops a quake dead.
+const STONE_COST = 20.0
+const STONE_COOLDOWN = 5.0
+const STONE_TIME = 1.7
+const STAGGER = 1.9
+# A quake loses strength with distance, but never reaches zero.
+const QUAKE_NEAR = 170.0
+const QUAKE_FAR = 620.0
 # How long the Warden stays bare once its water shell is broken.
 const SHELL_BREAK = 7.5
 const PERFECT = .33
@@ -95,6 +116,17 @@ var slow: float = 0.0
 var shell: int = 0
 var shell_max: int = 0
 var shell_timer: float = 0.0
+var earth: bool = false
+var earth_mastery: int = 0
+var stone: float = 0.0
+var stone_total: float = 1.0
+var stone_cd: float = 0.0
+var stone_cast: float = 0.0
+# Blows that Stone really held, which is what trains it.
+var stones: int = 0
+var quaking: bool = false
+# She is under the floor: nothing reaches her until she comes up.
+var sunk: bool = false
 var progress
 var core_uses: int = 0
 var core_cd: float = 0.0
@@ -140,7 +172,7 @@ func visual_player_x() -> float:
 
 func advance_result_visuals(delta: float) -> void:
 	advance_visuals(delta)
-	for prop in ["swing","cast","tide_cast","evade","hit_flash","enemy_flash","notice_time","recovering"]:
+	for prop in ["swing","cast","tide_cast","stone_cast","stone","evade","hit_flash","enemy_flash","notice_time","recovering"]:
 		set(prop,maxf(0.0,get(prop)-delta))
 	player_moving = false
 	enemy_moving = false
@@ -162,6 +194,8 @@ func _init(p, opponent: String) -> void:
 	mastery = p.mastery
 	water = p.water and companion
 	water_mastery = p.water_mastery
+	earth = p.earth and companion
+	earth_mastery = p.earth_mastery
 	if kind=="Tide Warden":
 		shell_max = 2
 		shell = 2
@@ -194,7 +228,7 @@ func move_axis(axis: float, delta: float) -> void:
 	if guard: velocity = 95.0
 	if attack_windup > 0 or swing>0: velocity=80.0
 	player_x = clampf(player_x + axis*velocity*delta,85,1195)
-	if absf(player_x-enemy_x)<78:
+	if absf(player_x-enemy_x)<78 and not sunk:
 		player_x=clampf(enemy_x-direction()*78,85,1195)
 	player_moving = absf(player_x-before)>.05
 	player_stride += absf(player_x-before)/16.0
@@ -255,7 +289,7 @@ func command() -> void:
 	cast=.45
 	cast_origin=player_x
 	cast_face=direction()
-	cast_hit=absf(player_x-enemy_x)<=480
+	cast_hit=absf(player_x-enemy_x)<=480 and not sunk
 	cast_target=enemy_x if cast_hit else clampf(player_x+cast_face*480.0,85.0,1195.0)
 	if cast_hit:
 		var damage = (23+mini(mastery,50)*.75+maxi(0,mastery-50)*.35)*fire_factor()
@@ -265,7 +299,7 @@ func command() -> void:
 		casts+=1
 		notice="Ember command!" if shell==0 else "The water swallows the flame. Use Tide!"
 	else:
-		notice="Companion out of range."
+		notice="It is under the floor." if sunk else "Companion out of range."
 	notice_time=1.6
 
 ## Water: a wave that slows, mends a little, and strips away other water.
@@ -278,11 +312,11 @@ func tide() -> void:
 	tide_cd=TIDE_COOLDOWN
 	stamina-=TIDE_COST
 	tide_cast=.60
-	tide_hit=absf(player_x-enemy_x)<=TIDE_REACH
+	tide_hit=absf(player_x-enemy_x)<=TIDE_REACH and not sunk
 	tide_target=enemy_x if tide_hit else clampf(player_x+direction()*TIDE_REACH,85.0,1195.0)
 	notice_time=1.6
 	if not tide_hit:
-		notice="The wave falls short."
+		notice="It is under the floor." if sunk else "The wave falls short."
 		return
 	tides+=1
 	enemy_flash=.24
@@ -309,6 +343,23 @@ func tide() -> void:
 	enemy_hp-=damage
 	_effect("tide",enemy_x,damage,direction())
 
+## Earth: a skin of stone that only means something behind a raised guard.
+## It can be called while already guarding, because the companion does it.
+func call_stone() -> void:
+	if not earth:
+		notice="%s has not learned Earth yet." % beast_name if companion else "You are on your own for now."
+		notice_time=1.6
+		return
+	if stone_cd>0 or stamina<STONE_COST or result!=0 or evade>0: return
+	stone_cd=STONE_COOLDOWN
+	stamina-=STONE_COST
+	stone_total=STONE_TIME+mini(earth_mastery,40)*.01
+	stone=stone_total
+	stone_cast=.45
+	notice="Stone! Hold your guard."
+	notice_time=1.4
+	_effect("stone_up",player_x,0.0,direction())
+
 func _surge() -> void:
 	enraged=true
 	tune.merge(SURGE,true)
@@ -327,15 +378,39 @@ func fire_factor() -> float:
 func reach() -> float:
 	return HEAVY_REACH if heavy else LIGHT_REACH
 
+## How hard a quake hits at this distance: 1.5 blows up close, a third of one far away.
+func quake_force() -> float:
+	return lerpf(1.5,.35,smoothstep(QUAKE_NEAR,QUAKE_FAR,absf(player_x-enemy_x)))
+
 func _wind_up(style: String) -> void:
 	heavy = style=="heavy"
-	lunging = style=="lunge"
+	sunk = style=="sink"
+	lunging = style=="lunge" or sunk
+	quaking = style=="quake"
 	last_leap = lunging
 	chain = {"combo":1,"triple":2}.get(style,0)
-	warning_total = tune[{"heavy":"heavy","lunge":"lunge"}.get(style,"light")]
+	warning_total = tune[{"heavy":"heavy","lunge":"lunge","quake":"quake","sink":"sink"}.get(style,"light")]
 	warning = warning_total
-	notice = "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
+	notice = ("QUAKE · STONE, THEN GUARD!" if earth else "QUAKE · GET FAR AWAY!") if quaking else "It sinks · guard as it comes up" if sunk else "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
 	notice_time = warning
+	if sunk: _effect("sink",enemy_x,0.0,-direction())
+
+## At half health the Hollow Warden goes under the floor for the first time.
+func _go_deep() -> void:
+	enraged=true
+	tune.merge(DEEP,true)
+	attack_count=0
+	warning=0.0
+	chain=0
+	heavy=false
+	quaking=false
+	lunging=false
+	recovering=0.0
+	roar=.8
+	timer=.35
+	_effect("quake",enemy_x,0.0,-direction())
+	notice="The floor gives way beneath her."
+	notice_time=1.8
 
 func _ignite() -> void:
 	enraged = true
@@ -353,13 +428,13 @@ func _ignite() -> void:
 	notice_time = 1.8
 
 func _land_strike() -> void:
-	if absf(player_x-enemy_x)<=153:
+	if absf(player_x-enemy_x)<=153 and not sunk:
 		var damage=13.0+blade*3
 		if shell>0: damage*=.25
 		elif recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker"]: damage*=.62
-		elif kind=="Ember Sentinel": damage*=.55
+		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Rootbound Thornback","Stoneback","Stone Coil"]: damage*=.62
+		elif kind in ["Ember Sentinel","Hollow Warden"]: damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
 		_effect("strike",enemy_x,damage,direction())
@@ -368,6 +443,33 @@ func _land_strike() -> void:
 	else:
 		notice="Strike missed. Close the distance."
 	notice_time=1.0
+
+## The whole floor moves. Evading does nothing; distance helps a little.
+func _land_quake() -> void:
+	warning=0.0
+	quaking=false
+	enemy_impact=.32
+	impact_heavy=true
+	impact_face=-direction()
+	_effect("quake",enemy_x,0.0,impact_face)
+	timer=tune.gap
+	recovering=tune.heavy_rest
+	var damage:float=tune.damage*power*quake_force()*(1.0-.12*(armour-1))
+	if stone>0 and guard:
+		stones+=1
+		damage=0.0
+		# The shock runs back the way it came.
+		recovering=STAGGER
+		enemy_flash=.24
+		_effect("stone_block",player_x,0.0,direction())
+		_effect("stagger",enemy_x,0.0,direction())
+		notice="Stone holds! It staggers. Strike now!"
+	else:
+		notice="The ground throws you! Only Stone can hold it." if earth else "The ground throws you! Keep your distance."
+		_effect("hurt",player_x,damage,-direction())
+		hit_flash=.25
+	hp-=damage
+	notice_time=1.6
 
 func step(delta: float) -> void:
 	if result!=0:return
@@ -379,7 +481,7 @@ func step(delta: float) -> void:
 		stamina=maxf(0,stamina-delta*7)
 	else:
 		guard_time=0
-	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd","tide_cd","tide_cast","slow"]:
+	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd","tide_cd","tide_cast","slow","stone","stone_cd","stone_cast"]:
 		set(prop,maxf(0,get(prop)-delta))
 	if attack_windup>0:
 		attack_windup-=delta
@@ -396,6 +498,7 @@ func step(delta: float) -> void:
 		result=-1
 		return
 	if kind=="Ember Sentinel" and not enraged and enemy_hp<=enemy_max*.5: _ignite()
+	if kind=="Hollow Warden" and not enraged and enemy_hp<=enemy_max*.5: _go_deep()
 	if kind=="Tide Warden":
 		if not enraged and enemy_hp<=enemy_max*.5: _surge()
 		elif shell==0:
@@ -414,17 +517,30 @@ func step(delta: float) -> void:
 	elif warning>0:
 		warning-=pace
 		if lunging and warning<LUNGE_TIME:
-			var landing=player_x-direction()*92.0
+			var landing=clampf(player_x-direction()*92.0,85.0,1195.0)
 			if absf(player_x-enemy_x)>92.0: enemy_x=move_toward(enemy_x,landing,LUNGE_SPEED*pace)
 			enemy_moving=true
-		if warning<=0:
+		if warning<=0 and quaking: _land_quake()
+		elif warning<=0:
+			if sunk:
+				sunk=false
+				# She never comes up inside the player.
+				if absf(player_x-enemy_x)<78.0: enemy_x=player_x+78.0 if player_x<640.0 else player_x-78.0
+				_effect("sink",enemy_x,0.0,-direction())
 			enemy_impact=.32
 			impact_heavy=heavy
 			impact_face=-direction()
 			_effect("enemy_swing",enemy_x,0.0,impact_face)
 			if absf(player_x-enemy_x)<reach() and evade<=0:
 				var damage:float=tune.damage*power
-				if heavy:
+				if heavy and guard and stone>0:
+					# It holds, but some of the weight still comes through.
+					damage*=1.38*.42
+					stamina=maxf(0,stamina-18)
+					stones+=1
+					_effect("stone_block",player_x,0.0,direction())
+					notice="Stone holds!"
+				elif heavy:
 					damage*=1.38
 					notice="Guard break! Evade heavy attacks."
 				elif guard and (stamina>=18 or guard_time<=PERFECT):
@@ -473,14 +589,14 @@ func step(delta: float) -> void:
 		if timer<=0 and dist<200:
 			var style:String=tune.pattern[attack_count%tune.pattern.size()]
 			# After a leap across the arena, the next one in the pattern is skipped.
-			if style=="lunge" and last_leap and tune.get("steady",false):
+			if style in ["lunge","sink"] and last_leap and tune.get("steady",false):
 				attack_count+=1
 				style=tune.pattern[attack_count%tune.pattern.size()]
 			_wind_up(style)
 			attack_count+=1
 		elif timer<=(-1.5 if last_leap and tune.get("steady",false) else -.45) and dist<430 and recovering<=0 and tune.lunge>0:
 			# Keeping away and casting is safe only for a moment.
-			_wind_up("lunge")
+			_wind_up("sink" if enraged and tune.has("sink") else "lunge")
 
 	enemy_moving=absf(enemy_x-previous_enemy_x)>.05
 	enemy_stride+=absf(enemy_x-previous_enemy_x)/22.0

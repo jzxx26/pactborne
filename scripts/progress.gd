@@ -29,6 +29,13 @@ var water_mastery: int:
 	set(value): affinity_mastery["water"] = clampi(value,0,100)
 var water: bool:
 	get: return water_mastery>0
+const EARTH_CAP = 40
+var earth_mastery: int:
+	get: return clampi(int(affinity_mastery.get("earth",0)),0,100)
+	set(value): affinity_mastery["earth"] = clampi(value,0,100)
+## Named like `fire` and `water`; the story step is `roots`.
+var earth: bool:
+	get: return earth_mastery>0
 var bond: int = 0
 var training: int = 0
 var victories: int = 0
@@ -69,7 +76,7 @@ func in_ruin() -> bool:
 
 ## The step the player is on now, whichever story it belongs to.
 func story_step() -> String:
-	return prologue if in_prologue() else ruin if in_ruin() else tide if in_tide() else Quests.COMPLETE
+	return prologue if in_prologue() else ruin if in_ruin() else tide if in_tide() else roots if in_roots() else Quests.COMPLETE
 
 func complete_ruin(step: String) -> bool:
 	if not in_ruin() or step!=ruin: return false
@@ -99,6 +106,54 @@ func tide_mark(key: String) -> bool:
 		add_item("core_water",2)
 		coins+=40
 	return true
+
+## Chapter Three, "What the Roots Answer". Follows the river.
+var roots: String = Quests.ROOTS[0].id
+
+func in_roots() -> bool:
+	return stage>=4 and water and not in_prologue() and ruin==Quests.COMPLETE and tide==Quests.COMPLETE and roots!=Quests.COMPLETE
+
+func complete_roots(step: String) -> bool:
+	if not in_roots() or step!=roots: return false
+	if step=="hill" and marks.get("e_roots",false)!=true or step=="cave" and marks.get("e_rest",false)!=true: return false
+	roots=Quests.after_in(Quests.ROOTS,step)
+	return true
+
+## Set a cave flag once, and only after everything it depends on.
+func roots_mark(key: String) -> bool:
+	if tide!=Quests.COMPLETE or not water or roots=="scratch" or not Quests.ROOTS_NEEDS.has(key) or marks.get(key,false)==true: return false
+	for need in Quests.ROOTS_NEEDS[key]:
+		if marks.get(need,false)!=true: return false
+	marks[key]=true
+	match key:
+		"e_chest":
+			add_item("core_earth",3)
+			add_item("core_ember",2)
+			coins+=40
+		"e_fetch":
+			add_item("herb",2)
+			coins+=25
+	return true
+
+## Earth is taken from the strong core won together. The wounds close as well.
+func awaken_earth() -> bool:
+	if earth or not water or not roots_mark("e_awake"): return false
+	earth_mastery=1
+	injury=0
+	hp=max_hp()
+	return true
+
+## Between the third awakening and the Warden's fall, no voice answers.
+func silent() -> bool:
+	return marks.get("e_awake",false)==true and marks.get("e_bit",false)!=true
+
+## Which elements can be brought to a fight, in the order they were learned.
+func elements() -> Array:
+	var list=[]
+	if fire: list.append("ember")
+	if water: list.append("water")
+	if earth: list.append("earth")
+	return list
 
 ## The water offers itself: no core is spent, and it closes every wound.
 func awaken_water() -> bool:
@@ -218,7 +273,7 @@ func save(path: String = SAVE_PATH) -> bool:
 	return ok and DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(path))==OK
 
 func snapshot() -> Dictionary:
-	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played, "ruin": ruin, "tide": tide}
+	return {"version": 2, "stage": stage, "player_name":player_name, "beast_name":beast_name, "hp": hp, "injury": injury, "coins": coins, "affinity_mastery": affinity_mastery.duplicate(true), "fire_cap":fire_cap, "bond": bond, "training": training, "victories": victories, "counter": counter, "studied": studied, "blade": blade, "armour":armour, "looted": looted.duplicate(true), "inventory": inventory.duplicate(true), "location": location.duplicate(true), "prologue": prologue, "marks": marks.duplicate(true), "played": played, "ruin": ruin, "tide": tide, "roots": roots}
 
 func load_save(path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(path): return false
@@ -297,6 +352,8 @@ func restore_snapshot(data) -> bool:
 	if ruin!=Quests.COMPLETE and not Quests.RUIN.any(func(s): return s.id==ruin): ruin=Quests.RUIN[0].id
 	tide=str(data.get("tide",Quests.TIDE[0].id))
 	if tide!=Quests.COMPLETE and not Quests.TIDE.any(func(s): return s.id==tide): tide=Quests.TIDE[0].id
+	roots=str(data.get("roots",Quests.ROOTS[0].id))
+	if roots!=Quests.COMPLETE and not Quests.ROOTS.any(func(s): return s.id==roots): roots=Quests.ROOTS[0].id
 	if Quests.order(prologue)>=Quests.PROLOGUE.size(): prologue=Quests.COMPLETE
 	mastery=mastery
 	var minimum_cap=maxi(20,ceili(mastery/20.0)*20)
@@ -327,11 +384,19 @@ func practice_water(tides: int, points: int) -> int:
 	if water and tides>0: water_mastery=maxi(before,mini(WATER_CAP,before+tides*points))
 	return water_mastery-before
 
-func reward(kind: String, won: bool, remaining_hp: int, casts: int, tides: int = 0) -> String:
+## Holding real blows with Stone is what trains it.
+func practice_earth(blocks: int, points: int) -> int:
+	var before=earth_mastery
+	if earth and blocks>0: earth_mastery=maxi(before,mini(EARTH_CAP,before+blocks*points))
+	return earth_mastery-before
+
+func reward(kind: String, won: bool, remaining_hp: int, casts: int, tides: int = 0, stones: int = 0) -> String:
 	var note=_reward(kind,won,remaining_hp,casts)
 	if won:
 		var gained=practice_water(tides,2 if kind=="Training" else 3)
 		if gained>0: note+=("  " if note.contains("\n") or kind=="Training" else "\n")+"Water mastery +%d (%d/%d)." % [gained,water_mastery,WATER_CAP]
+		var firmer=practice_earth(stones,2 if kind=="Training" else 3)
+		if firmer>0: note+=("  " if note.contains("\n") or kind=="Training" else "\n")+"Earth mastery +%d (%d/%d)." % [firmer,earth_mastery,EARTH_CAP]
 	return note
 
 func _reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
@@ -354,7 +419,11 @@ func _reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	if kind in ["Drowned Husk","Silt Stalker","Tide Warden"]: core_id="core_water"
 	if kind=="Tide Warden": gain=3
 	# A hollow beast has nothing left to give.
-	if kind=="Hollow Thornback": gain=0
+	if kind in ["Hollow Thornback","Hollow Warden"]: gain=0
+	if kind=="Stone Coil": gain=2
+	# Stoneback leaves one great core. It is a story item, kept as a mark.
+	var great=kind=="Stoneback"
+	if great: gain=0
 	if gain>0: add_item(core_id,gain)
 	add_item("twig")
 	var herbs = victories%3==0
@@ -364,7 +433,7 @@ func _reward(kind: String, won: bool, remaining_hp: int, casts: int) -> String:
 	practice(casts,3)
 	if kind == "Ember Sentinel": stage = maxi(stage,4)
 	elif stage < 3: stage = 3
-	return ("%s · +%d coins%s · +1 twig%s\n" % ["No core left to take" if gain==0 else "+%d %s%s" % [gain,Items.item_name(core_id),"" if gain==1 else "s"],18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
+	return ("%s · +%d coins%s · +1 twig%s\n" % ["A strong Earth core, still warm" if great else "No core left to take" if gain==0 else "+%d %s%s" % [gain,Items.item_name(core_id),"" if gain==1 else "s"],18 if kind=="Ember Sentinel" else 12," · +8 bond" if has_companion() else ""," · +1 herb" if herbs else ""]+mastery_note(mastery-starting_mastery,casts)).strip_edges()
 
 func can_study() -> bool:
 	return has_companion() and count_item("core_ember")>=1 and not studied

@@ -43,9 +43,13 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.6.0: "What the Sentinel Kept": thorn wall burned with Fire, explorable vault, brazier puzzle, Vault Sentry, map of further rooms, Orrin scene. Completes B3.
 - [x] v1.7.0: Hollow Thornback eased after a 30-minute playtest wall. Leaps now mark the landing spot (they had marked the starting spot), and steady opponents never leap twice in a row up close.
 - [x] v1.7.0: Chapter Two, "What the River Remembers": flooded hall with water-level puzzle, Water awakening, companion voice, Tide ability, Tide Warden, first meeting with the man in grey.
+- [x] v1.8.0: Chapter Three, "What the Roots Answer": the Rooted Cave beside the Root Stone, Earth awakening, Small (steering the companion through cracks), Stone and quakes, the Hollow Warden, and one element button in place of Ember and Tide. Older fights are unchanged; new ones were placed beside them with `tests/players.gd`.
+- [ ] v1.8.0 phone check: the hold and flick on the element button, steering small Vesper, frame pacing in the cave, quake timing.
+- [ ] Earth breakthroughs beyond mastery 40, and Stoneback and Stone Coil as creatures outside the cave.
+- [ ] A screen for choosing four elements, needed with the fifth.
 - [ ] Water breakthroughs beyond mastery 40, and Water creatures in the Wilds as a renewable source of Water cores.
 - [ ] Unique creature art for the river enemies, which are recoloured for now.
-- [ ] Next element: agree its story with the owners first.
+- [ ] Next chapter: waits for the owners to play and approve this one.
 - [x] v1.5.0: Sentinel death sequence, Chapter One ending card, rewatch from the terminal, saved play time (optional `played` key).
 - [x] v1.4.0: Fire awakening scene with the researcher's theory, trial and aftermath (start of B3).
 - [x] v1.3.0: playable prologue "The Serpent's Debt" (B1 basics and B2): dialogue, choices, moonmoss, waystone riddle, sneaking glade, egg, pact and assessment.

@@ -4,12 +4,20 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 ## Built by tools/build_ui_icons.py: 120px cells with 4px gutters.
 const ICON_SHEET = preload("res://assets/ui/icons.webp")
-const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear","tide"]
+const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear","tide","stone","small"]
 const STICK_RADIUS = 88.0
 const STICK_DEAD = .14
 const STICK_FULL = .82
 const HIT_SLOP = 12.0
 const EDGE = 22.0
+# One button holds every element. Each keeps its direction for the whole game,
+# in the order it was learned, and a fight takes four at most.
+const PETALS = [Vector2.LEFT,Vector2.UP,Vector2.RIGHT,Vector2.DOWN]
+const PETAL_REACH = 92.0
+const PETAL_SIZE = 34.0
+const FLICK = 26.0
+const PETAL_DELAY = .16
+const TAP_TIME = .32
 # How long an early tap waits for its action to become available.
 const BUFFER = .24
 const RETREAT_HOLD = .55
@@ -56,8 +64,8 @@ static func cluster(safe:Rect2,scale:float=1.0,left_handed:bool=false) -> Dictio
 	var spots={
 		"interact":[Vector2(-14,-14),70.0],
 		"strike":[Vector2.ZERO,68.0],
-		"command":[Vector2(-154,18),50.0],
-		"tide":[Vector2(-250,-44),44.0],
+		"element":[Vector2(-160,12),56.0],
+		"small":[Vector2(-166,6),46.0],
 		"evade":[Vector2(-120,-98),50.0],
 		"guard":[Vector2(-6,-156),50.0],
 		"heal_core":[Vector2(10,-268),42.0]
@@ -66,6 +74,17 @@ static func cluster(safe:Rect2,scale:float=1.0,left_handed:bool=false) -> Dictio
 		var p:Vector2=hub+spots[name][0]*scale
 		spots[name]=[mirror(safe,p) if left_handed else p,spots[name][1]*scale]
 	return spots
+
+## Which direction a thumb went, or -1 while it is still on the button.
+static func flick(offset:Vector2,scale:float=1.0) -> int:
+	if offset.length()<FLICK*scale: return -1
+	var best=0
+	for i in range(PETALS.size()):
+		if offset.dot(PETALS[i])>offset.dot(PETALS[best]): best=i
+	return best
+
+static func petal(at:Vector2,index:int,scale:float=1.0) -> Vector2:
+	return at+PETALS[index]*PETAL_REACH*scale
 
 static func round_button(c:CanvasItem,at:Vector2,radius:float,icon:String,label:String,primary:bool,enabled:bool,held:bool,cooldown:float=0.0) -> void:
 	var size=radius*(.93 if held else 1.0)

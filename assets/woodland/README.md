@@ -13,3 +13,6 @@ Region coordinates, scale/feet anchoring, and sampling are defined in `scripts/w
 - **rigs.webp** holds animation parts cut from the existing approved sprites: hero limbs for the jointed side view, front/back walk frames, four hue variants of the woodland creature, both companions, and a procedurally generated plank bridge deck. `scripts/rig_atlas.gd` is its generated index.
 - Originals live in `assets/source/` (ignored by Godot, never exported). Rebuild both atlases with `python3 tools/build_woodland_rigs.py assets/source/props_v0.3.2.webp assets/source/actors.webp`. No third-party art was added.
 - All four atlases import with mipmaps; they are always drawn smaller than source and shimmered without them.
+
+## v1.8.0 cave atlas
+- **cave.webp** is painted entirely by `python3 tools/build_cave.py` (numpy and Pillow, fixed seeds): ground, rock and wall textures, stones, roots, the hill, the guardian around her column, the Hollow Warden, and the lamp. The Rootbound Thornback and Stoneback are repainted from this project's own Thornback. `scripts/cave_atlas.gd` is its generated index. No third-party art was used.

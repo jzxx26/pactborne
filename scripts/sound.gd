@@ -7,11 +7,11 @@ const MUSIC_DB = -4.0
 const SONG_DB = {"title":4.0,"explore":1.0,"battle":-2.0}
 const FADE = 1.1
 const VARIANTS = {"step_grass":3,"step_stone":3,"step_wood":3,"swing":2,"hit":2}
-const EFFECTS = ["tap","back","confirm","pickup","coins","heal","swing0","swing1","hit0","hit1","wood_hit","hurt","block","perfect","counter","dodge","claw","slam","growl","roar","creak","fire_cast","fire_hit","tide_cast","tide_hit","wheel","forge","victory","defeat","awaken",
+const EFFECTS = ["tap","back","confirm","pickup","coins","heal","swing0","swing1","hit0","hit1","wood_hit","hurt","block","perfect","counter","dodge","claw","slam","growl","roar","creak","fire_cast","fire_hit","tide_cast","tide_hit","wheel","stone_cast","stone_block","quake","slab","glass","forge","victory","defeat","awaken",
 	"step_grass0","step_grass1","step_grass2","step_stone0","step_stone1","step_stone2","step_wood0","step_wood1","step_wood2"]
 const LOOPS = ["title","explore","battle","river","forest"]
 const LEVELS = {"tap":-9.0,"back":-9.0,"confirm":-8.0,"step_grass":-17.0,"step_stone":-15.0,"step_wood":-14.0,"swing":-8.0,"dodge":-6.0,
-	"growl":-6.0,"roar":-2.0,"creak":-8.0,"pickup":-6.0,"coins":-9.0,"heal":-6.0,"victory":-3.0,"defeat":-3.0,"claw":-5.0,"forge":-6.0,"hurt":-2.0}
+	"growl":-6.0,"roar":-2.0,"creak":-8.0,"pickup":-6.0,"coins":-9.0,"heal":-6.0,"victory":-3.0,"defeat":-3.0,"claw":-5.0,"forge":-6.0,"hurt":-2.0,"slab":-3.0,"quake":-1.0}
 # Which song and how much forest each screen wants.
 const SCENES = {"title":"title","confirm_new":"title","settings":"title","controls":"title","intro":"title","name_player":"title","name_beast":"title",
 	"hub":"explore","arena":"explore","lab":"explore","mentor":"explore","heal":"explore","terminal":"explore","inventory":"explore","guide":"explore","forge":"explore",
@@ -108,9 +108,11 @@ func step_on(surface:String) -> void:
 	play("step_"+surface,1.0,.09)
 
 var _tide: float = 0.0
+var _stone: float = 0.0
 
 func begin_duel() -> void:
 	_tide=0.0
+	_stone=0.0
 	_swings=0
 	_evade=0.0
 	_cast=0.0
@@ -118,7 +120,7 @@ func begin_duel() -> void:
 
 ## Turns this frame's changes in the duel into sound.
 func listen(duel) -> void:
-	var boss:bool=duel.kind=="Ember Sentinel"
+	var boss:bool=duel.kind in ["Ember Sentinel","Hollow Warden","Stoneback"]
 	var wooden:bool=duel.kind in ["Training","Vault Sentry","Stone Watcher"]
 	if duel.strike_index!=_swings: play("swing")
 	if duel.evade>_evade: play("dodge")
@@ -129,8 +131,12 @@ func listen(duel) -> void:
 		play("tide_cast")
 		if duel.tide_hit: play("tide_hit",1.0,.04)
 	_tide=duel.tide_cast
+	if duel.stone_cast>_stone: play("stone_cast")
+	_stone=duel.stone_cast
 	if duel.warning>_warning:
-		if wooden: play("creak",.8 if duel.heavy else 1.0)
+		if duel.quaking: play("roar",.58)
+		elif duel.sunk: play("slab",.8)
+		elif wooden: play("creak",.8 if duel.heavy else 1.0)
 		elif duel.lunging: play("growl",1.38,.02)
 		elif duel.heavy: play("roar",.80 if boss else 1.0)
 		else: play("growl",.72 if boss else 1.0)
@@ -141,6 +147,10 @@ func listen(duel) -> void:
 	for event in duel.effects:
 		if event.age!=0.0: continue
 		match event.kind:
+			"quake": play("quake")
+			"stone_block": play("stone_block")
+			"sink":
+				if not duel.sunk: play("slam",.7)
 			"shell_break":
 				play("perfect",.62)
 				play("tide_hit",.75)

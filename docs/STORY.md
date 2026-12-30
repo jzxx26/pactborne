@@ -38,6 +38,15 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 - Open to revision: the drowned hall beneath the bridge; the **Tide Warden**; the **man in grey** (unnamed), one of a group that empties cores and ruins beasts trying to give one animal several affinities. He wants the companion to finish awakening the rooms.
 - The companion learns what a hollow beast is, and that being empty was "room", not something taken from it.
 
+## Chapter Three, implemented in v1.8.0
+- Approved: a cave you walk into at ground level beside the Root Stone, with plain, physical scenes. The rooms were guarded so that nobody would ever wake them all. The Warden dies at the end. The lamp trail leads to the town's own street lamps.
+- The young serpent fetches the player, because his mother is holding up the cave's roof. The cave's guard, the **Hollow Warden**, had her core taken by a colleague of the man in grey.
+- He offers the companion that core. It refuses, and learns Earth from the core the two of them won together instead.
+- Three elements are heavy: the companion goes silent until the last fight is over, then bites the man in grey and speaks. His own beasts went quiet at three and never came back.
+- The core goes back to the Warden, who wakes for a moment, then turns to stone. The companion grows large enough to hold the roof while everyone gets out.
+- The lamp he drops carries the same stamp as the town's street lamps. Orrin doesn't know who makes them, and the game names nobody.
+- Open to revision: the names **Rooted Cave**, **Stoneback**, **Stone Coil** and **Hollow Warden**, and all dialogue.
+
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
 Playable since v1.3.0. The original v0.2 intro told the rescue in four story panels, kept as the short version for replays. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.

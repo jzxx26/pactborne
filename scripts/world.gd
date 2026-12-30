@@ -5,6 +5,8 @@ const Art = preload("res://scripts/art.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
 const QuestArt = preload("res://scripts/quest_art.gd")
+const Vault = preload("res://scripts/vault.gd")
+const Cave = preload("res://scripts/cave.gd")
 const Batches = preload("res://scripts/woodland_batches.gd")
 const SIZE = Vector2(3200, 2000)
 const SPAWN = Vector2(655, 780)
@@ -38,6 +40,9 @@ const PICKUPS = [
 # Set by the game each frame: step, marks, elder, alert and usable places.
 var quest: Dictionary = {"step":"done","marks":{},"places":[],"elder":{},"alert":0.0,"talk":"","line":0}
 var trees: Array[Vector2] = []
+# The number each tree was scattered with, which decides how it looks. Removing
+# one for the hill never changes the others.
+var tree_ids: Array[int] = []
 var stones: Array[Vector2] = []
 var blockers: Array[Rect2] = []
 var defeated: Dictionary = {}
@@ -81,6 +86,9 @@ const BRIDGE_RECT = Rect2(1228,748,210,195)
 const BRIDGE_RISE = 10.0
 # Boulders in the stream; foam around them is in woodland_ground.gdshader.
 const RIVER_ROCKS = [Vector3(1306,214,15),Vector3(1362,468,18),Vector3(1300,640,13),Vector3(1352,1120,17),Vector3(1303,1408,15),Vector3(1366,1716,16)]
+# The low hill behind the Root Stone, with the Rooted Cave inside it.
+const HILL = Vector2(2324,1786)
+const HILL_BLOCK = Rect2(2168,1606,312,176)
 const HERO_SCALE = .36
 const TREE_ROWS = 6
 static var TREE_INDICES: PackedInt32Array = PackedInt32Array([0,1,3,0,3,2,2,3,5,2,5,4,4,5,7,4,7,6,6,7,9,6,9,8,8,9,11,8,11,10])
@@ -172,9 +180,11 @@ func _init() -> void:
 			stones.append(p)
 			blockers.append(Rect2(p-Vector2(12,9),Vector2(24,18)))
 
+	_raise_hill()
 	# Shared depth order fixes overlapping cottages, rocks and trunks.
 	for i in range(trees.size()):
-		furnishings.append({"kind":"tree","at":trees[i],"variant":i%7})
+		furnishings.append({"kind":"tree","at":trees[i],"variant":tree_ids[i]%7})
+	furnishings.append({"kind":"hill","at":HILL})
 	for p in stones:
 		furnishings.append({"kind":"stone","at":p})
 	for site in SITES:
@@ -220,10 +230,36 @@ func _init() -> void:
 			if i%5==0:
 				undergrowth.append({"at":p+Vector2(side*14,14),"index":3,"height":decoration_rng.randf_range(13,21)})
 
+	undergrowth=undergrowth.filter(func(item): return not Rect2(HILL.x-185,HILL.y-200,370,210).has_point(item.at))
 	# Cache grown bounds; art batches remain static for this district.
 	for block in blockers:
 		collision_cache.append(block.grow(12))
 	_build_art_batches()
+
+## Clear what the scatter put where the hill stands, after everything has been
+## placed, so the rest of the Wilds stays exactly as it was.
+func _raise_hill() -> void:
+	for i in range(trees.size()): tree_ids.append(i)
+	var ground=Rect2(HILL.x-205,HILL.y-262,410,330)
+	for i in range(trees.size()-1,-1,-1):
+		if not ground.has_point(trees[i]): continue
+		blockers=blockers.filter(func(block): return not block.has_point(trees[i]) or block.size.x>40)
+		trees.remove_at(i)
+		tree_ids.remove_at(i)
+	for i in range(stones.size()-1,-1,-1):
+		if not ground.has_point(stones[i]): continue
+		blockers=blockers.filter(func(block): return not block.has_point(stones[i]) or block.size.x>40)
+		stones.remove_at(i)
+	blockers.append(HILL_BLOCK)
+
+## A journey saved before the hill existed may stand inside it.
+func free_spot(p:Vector2) -> Vector2:
+	for i in range(40):
+		var clear=true
+		for block in collision_cache: clear=clear and not block.has_point(p)
+		if clear: return p
+		p.y=minf(p.y+12.0,SIZE.y-42.0)
+	return SPAWN
 
 func _build_art_batches() -> void:
 	ground_batches=Batches.new(Woodland.TERRAIN)
@@ -247,8 +283,8 @@ func _build_art_batches() -> void:
 	for item in undergrowth:
 		_add_detail(item.index,item.at,item.height,Color("#c1c6a7"))
 	for i in range(trees.size()):
-		if i%3==0:
-			_add_detail(10,trees[i]+Vector2(-29,5),30.0+float(i%4)*5.0,Color("#c4c7ae"))
+		if tree_ids[i]%3==0:
+			_add_detail(10,trees[i]+Vector2(-29,5),30.0+float(tree_ids[i]%4)*5.0,Color("#c4c7ae"))
 	detail_batches.finish()
 
 # Decorative shadow rectangles are independent of collision geometry.
@@ -302,6 +338,12 @@ func prop_shadow_layers(item:Dictionary) -> Array[Dictionary]:
 			soft_size=Vector2(225,42)
 			contact_center=p+Vector2(0,-8)
 			contact_size=Vector2(205,27)
+		"hill":
+			foundation=true
+			soft_center=p+Vector2(4,-10)
+			soft_size=Vector2(392,56)
+			contact_center=p+Vector2(0,-9)
+			contact_size=Vector2(366,34)
 		_:
 			return []
 	return [
@@ -400,7 +442,7 @@ func actor_tint(p:Vector2) -> Color:
 	var shade=0.0
 	for i in range(trees.size()):
 		var tree=trees[i]
-		var h=_tree_height(i%7)
+		var h=_tree_height(tree_ids[i]%7)
 		if absf(p.x-tree.x)>h*.50 or absf(p.y-tree.y)>h*.20: continue
 		var relative=(p-_tree_shade_center(tree,h))/(_tree_shade_size(h)*.5)
 		shade=maxf(shade,1.0-smoothstep(.12,1.0,relative.length()))
@@ -516,6 +558,24 @@ func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 		"river_rock": _river_rock(c,p,item.size)
 		"reeds": _reeds(c,item)
 		"ruins": Woodland.prop(c,8,p,176,ambient_tint(p))
+		"hill": _hill(c,p,hero)
+
+func _hill(c:CanvasItem,p:Vector2,hero:Vector2) -> void:
+	var tint=ambient_tint(p)*Color(1.02,1.0,.94)
+	tint.a=.62 if hero.y<p.y-60 and hero.y>p.y-250 and absf(hero.x-p.x)<175 else 1.0
+	Cave.bit(c,"hill",p,372.0,tint)
+	var cleared:bool=quest.marks.get("e_roots",false)==true
+	var age:float=quest.get("roots",9.0)
+	if cleared and age>=1.6:
+		Woodland.glow(c,glow,p+Vector2(-1,-6),Vector2(150,80),Color(.95,.86,.62,.22*tint.a))
+		return
+	# Burns from the bottom up, as a hanging curtain does.
+	var src:Rect2=Cave.BITS.curtain
+	var keep=1.0-(clampf(age/1.4,0.0,1.0) if cleared else 0.0)
+	var box=Rect2(p.x-67,p.y-112,134,112*keep)
+	c.draw_texture_rect_region(Cave.CAVE,box,Rect2(src.position,Vector2(src.size.x,src.size.y*keep)),tint.lerp(Color(1.9,.9,.4),smoothstep(0.0,.3,age) if cleared else 0.0))
+	if cleared:
+		for i in range(8): Vault.flame(c,glow,Vector2(box.position.x+12+i*16,box.end.y+6),(24.0+i%3*8)*sin(clampf(age/1.6,0,1)*PI),clock+i)
 
 func _house_marker(c: CanvasItem,site: Dictionary,hero:Vector2) -> void:
 	var near=hero.distance_to(site.at)<235

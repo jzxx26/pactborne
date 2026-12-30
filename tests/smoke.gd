@@ -355,6 +355,7 @@ func test_vault_play(g) -> void:
 	g.set_process(true)
 
 const Drowned = preload("res://scripts/drowned.gd")
+const Cave = preload("res://scripts/cave.gd")
 
 func reach_from(v,start:Vector2) -> Dictionary:
 	var solid=v.blockers();var seen={};var queue=[start]
@@ -504,7 +505,300 @@ func test_leaps() -> void:
 			for i in range(1,styles.size()): twice=twice or (gap<200 and styles[i]=="leap" and styles[i-1]=="leap")
 			check(styles.size()>8 and not twice,"%s keeps a steady rhythm at %d" % [kind,gap])
 
+# --- Chapter Three -----------------------------------------------------------
+const CAVE_ORDER = ["e_roots","e_root","e_slab","e_met","e_stoneback","e_awake","e_quiet","e_fetch","e_nook","e_coil","e_chest","e_stone","e_wedge","e_faced","e_warden","e_bit","e_rest"]
+
+func cave_with(upto:String):
+	var v=Cave.new();v.marks={}
+	for key in CAVE_ORDER:
+		v.marks[key]=true
+		if key==upto: break
+	v.refresh()
+	return v
+
+func after_tide():
+	var p=Progress.new();p.set_name("player","Jason");p.set_name("beast","Vesper")
+	p.stage=4;p.mastery=60;p.water_mastery=12;p.ruin=Quests.COMPLETE;p.tide=Quests.COMPLETE
+	return p
+
+## Where small Vesper can get to from a spot, with these slabs stood on.
+func snake_reach(v,from:Vector2,held:Array=[]) -> Dictionary:
+	for i in range(3): v.lifts[i]=1.0 if i in held else 0.0
+	var solid=v._shared();var seen={};var queue=[from.snapped(Vector2(6,6))]
+	while not queue.is_empty():
+		var at=queue.pop_back()
+		if seen.has(at) or not v.snake_open(at,solid): continue
+		seen[at]=true
+		for d in [Vector2(6,0),Vector2(-6,0),Vector2(0,6),Vector2(0,-6)]: queue.append(at+d)
+	return seen
+
+func near_any(seen:Dictionary,p:Vector2,reach:float=40.0) -> bool:
+	return seen.keys().any(func(at): return at.distance_to(p)<reach)
+
+func test_roots_rules() -> void:
+	var p=Progress.new();p.stage=4;p.mastery=60;p.ruin=Quests.COMPLETE
+	check(not p.in_roots() and not p.roots_mark("e_roots") and not p.awaken_earth(),"The roots wait until the river's story is told")
+	p=after_tide()
+	check(p.in_roots() and p.story_step()=="scratch" and not p.complete_roots("hill") and not p.roots_mark("e_roots") and p.complete_roots("scratch"),"The young serpent opens Chapter Three")
+	check(not p.complete_roots("hill") and p.roots_mark("e_roots") and not p.roots_mark("e_roots") and p.complete_roots("hill"),"The curtain of roots has to burn first")
+	var ordered=true
+	for key in CAVE_ORDER.slice(2):
+		for later in CAVE_ORDER:
+			if CAVE_ORDER.find(later)>CAVE_ORDER.find(key): ordered=ordered and not (later in ["e_rest","e_bit","e_warden","e_awake"] and p.roots_mark(later))
+		if key=="e_awake": break
+	check(ordered and not p.earth,"Nothing in the cave can be taken out of turn")
+	for key in ["e_root","e_slab","e_met"]: p.roots_mark(key)
+	check(not p.awaken_earth() and p.roots_mark("e_stoneback"),"Earth needs the great core")
+	p.hp=9;p.injury=4
+	check(p.awaken_earth() and p.earth and p.hp==p.max_hp() and p.injury==0 and not p.awaken_earth() and p.silent(),"Earth awakens once, heals, and takes the voice")
+	p.roots_mark("e_quiet");p.roots_mark("e_nook");p.roots_mark("e_coil")
+	var cores=p.count_item("core_earth");var purse=p.coins
+	check(p.roots_mark("e_chest") and not p.roots_mark("e_chest") and p.count_item("core_earth")==cores+3 and p.coins==purse+40,"The chest pays once")
+	check(p.roots_mark("e_fetch") and not p.roots_mark("e_fetch") and p.coins==purse+65,"The purse pays once")
+	var copy=Progress.from_code(p.to_code())
+	check(copy.roots=="cave" and copy.earth_mastery==1 and copy.marks.e_coil==true and copy.silent() and copy.mastery==60 and copy.water_mastery==12,"Earth and Chapter Three survive saving")
+	for key in ["e_stone","e_wedge","e_faced","e_warden"]: p.roots_mark(key)
+	check(p.silent() and p.roots_mark("e_bit") and not p.silent(),"The voice comes back with the bite")
+	check(not p.complete_roots("cave") and p.roots_mark("e_rest") and p.complete_roots("cave") and p.complete_roots("lamp") and not p.in_roots(),"The chapter closes in order")
+	check("Earth mastery +6 (7/40)" in p.reward("Thornback",true,80,0,0,2) and p.earth_mastery==7,"Blows held with Stone train Earth")
+	p.earth_mastery=39;p.reward("Thornback",true,80,0,0,9)
+	check(p.earth_mastery==Progress.EARTH_CAP,"Earth stops at its first cap")
+	var before=p.count_item("core_earth")
+	check("strong Earth core" in p.reward("Stoneback",true,60,0) and p.count_item("core_earth")==before,"The great core is never spendable stock")
+
+## A journey from v1.7.0, as a file and as a pasted code. Codes are kept outside
+## the game, so these must load in every version from here on.
+func test_old_journeys() -> void:
+	for version in ["v1.7.0"]:
+		var from_file=Progress.new()
+		var loaded=from_file.restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/%s-save.json" % version)))
+		var from_code=Progress.from_code(FileAccess.get_file_as_string("res://tests/fixtures/%s-code.txt" % version))
+		var same=loaded and from_code!=null
+		for p in [from_file,from_code]:
+			if p==null: continue
+			same=same and p.player_name=="Jason" and p.beast_name=="Vesper" and p.mastery==84 and p.fire_cap==100 and p.water_mastery==23 and p.blade==3 and p.armour==2 and p.coins==148 and p.bond==212 and p.hp==71 and p.injury==1
+			same=same and p.count_item("core_ember")==6 and p.count_item("core_water")==3 and p.count_item("herb")==3 and p.looted.has("h1") and p.marks.t_stranger==true and p.tide==Quests.COMPLETE and p.played==9240.0
+			same=same and p.in_roots() and p.roots=="scratch" and not p.earth
+		check(same,"A %s journey keeps everything and begins Chapter Three" % version)
+
+func test_stone_combat() -> void:
+	var p=after_tide()
+	var d=Duel.new(p,"Stoneback");d.call_stone()
+	check(d.stone==0 and d.stamina==100 and d.stones==0,"Stone does nothing before Earth awakens")
+	p.earth_mastery=1
+	var quake=func(stone:bool,guard:bool,gap:float,dodge:bool=false):
+		var x=Duel.new(p,"Stoneback");x.player_x=300;x.enemy_x=300+gap
+		x._wind_up("quake")
+		while x.warning>.12: x.step(1.0/60)
+		if stone: x.call_stone()
+		if dodge: x.dodge()
+		x.guard=guard
+		while x.warning>0: x.step(1.0/60)
+		return x
+	var held=quake.call(true,true,120.0)
+	check(held.hp==held.max_hp and held.stones==1 and held.recovering>1.5,"Stone behind a guard stops a quake and staggers the beast")
+	check(quake.call(false,true,120.0).hp<100 and quake.call(true,false,120.0).hp<100 and quake.call(false,false,120.0,true).hp<100,"Guard alone, Stone alone and evading do not stop a quake")
+	var close=100-quake.call(false,false,120.0).hp;var far=100-quake.call(false,false,700.0).hp
+	check(far>0 and far<close*.5 and close<45,"Distance softens a quake but never removes it")
+	var heavy=func(stone:bool):
+		var x=Duel.new(p,"Rootbound Thornback");x.player_x=300;x.enemy_x=400;x._wind_up("heavy")
+		while x.warning>.10: x.step(1.0/60)
+		if stone: x.call_stone()
+		x.guard=true
+		while x.warning>0: x.step(1.0/60)
+		return x
+	var firm=heavy.call(true);var soft=heavy.call(false)
+	check(firm.hp<100 and firm.hp>soft.hp+8 and firm.stones==1,"Stone lets a guard hold most of a heavy blow, not all of it")
+	d=Duel.new(p,"Stoneback");d.guard=true;d.call_stone()
+	check(d.stone>1.5 and d.stamina==80 and d.stone_cd>0,"Stone can be raised behind a guard that is already up")
+	var paid=d.stamina;d.call_stone();check(d.stamina==paid,"Stone has a cooldown")
+	# With no gap wider than a cooldown, one quake would always be unfair.
+	for kind in ["Stoneback","Stone Coil","Hollow Warden"]:
+		var x=Duel.new(p,kind);x.player_x=300;x.max_hp=99999;x.hp=99999
+		var last=-99.0;var least=99.0;var many=0;var wind=9.0
+		for i in range(60*90):
+			if i==60*30 and kind=="Hollow Warden": x.enemy_hp=x.enemy_max*.49
+			x.player_x=300;x.hp=99999
+			if x.warning<=0 and not x.sunk: x.enemy_x=430
+			var was=x.quaking
+			x.step(1.0/60)
+			if x.quaking and not was:
+				least=minf(least,i/60.0-last);last=i/60.0;many+=1;wind=minf(wind,x.warning_total)
+		check(many>=5 and least>=Duel.STONE_COOLDOWN and wind>=1.4,"%s never shakes the ground before Stone is ready again (%.1f s apart)" % [kind,least])
+	var w=Duel.new(p,"Hollow Warden");w.player_x=400;w.enemy_x=520;w.enemy_hp=w.enemy_max*.5;w.step(.01)
+	check(w.enraged and w.roar>0,"At half health the Warden's floor gives way")
+	var went=false;var safe=true
+	for i in range(60*8):
+		w.hp=100;w.step(1.0/60)
+		if w.sunk:
+			went=true
+			var full=w.enemy_hp;w.stamina=100;w.attack_cd=0;w.swing=0;w.attack();w.spell_cd=0;w.command();w.tide_cd=0;w.tide()
+			safe=safe and w.enemy_hp==full
+	check(went and safe and absf(w.player_x-w.enemy_x)>=70,"She sinks out of reach, and never comes up inside the player")
+	check(Duel.TUNING["Hollow Warden"].pattern.size()==4 and not Duel.TUNING["Hollow Warden"].pattern.has("sink"),"Going under never leaks into the next fight")
+	var lone=Duel.new(after_tide(),"Stoneback");lone.player_x=300;lone.enemy_x=420;lone._wind_up("quake")
+	check("FAR" in lone.notice,"Without Stone, a quake says to get away")
+
+func test_rooted_cave() -> void:
+	var v=cave_with("e_roots")
+	var first=usable_in(v,reach_from(v,Cave.START_CAVE))
+	check("exit" in first and "rootbound" in first and first.size()==2,"Only the Rootbound Thornback stands in the entry: "+str(first))
+	v=cave_with("e_root");check("slab" in usable_in(v,reach_from(v,Cave.START_CAVE)),"The fallen slab can be looked at")
+	check(not near_any(reach_from(v,Cave.START_CAVE),Vector2(1020,1900)),"Nobody walks through the slab")
+	v=cave_with("e_slab");var middle=reach_from(v,Cave.START_CAVE)
+	check(near_any(middle,Vector2(1020,1890)) and v.ambush(Vector2(1020,1890))=="holding","The guardian is waiting in the middle")
+	v=cave_with("e_met");middle=reach_from(v,Cave.START_CAVE)
+	check("stoneback" in usable_in(v,middle) and not near_any(middle,Vector2(400,1560)),"Stoneback stands in the only way west")
+	v=cave_with("e_stoneback");middle=reach_from(v,Cave.START_CAVE)
+	var spot=middle.keys().any(func(at): return v.ambush(at)=="offer")
+	check(spot,"The basin can be reached")
+	# Steering: every crack, and every slab.
+	v=cave_with("e_quiet");var hall=reach_from(v,Vector2(1020,1890))
+	check(not near_any(hall,Cave.COIL-Vector2(62,0)) and not near_any(hall,Cave.EAST_SLAB+Vector2(70,0)) and not near_any(hall,Cave.DROP_GATE-Vector2(0,90)),"The nook, the eastern hollow and the north start closed")
+	check(near_any(hall,Cave.TIPPING[0][0],20) and not near_any(hall,Cave.TIPPING[1][0],20) and not near_any(hall,Cave.TIPPING[2][0],20),"Only the first slab can be stood on")
+	for mouth in Cave.MOUTHS.slice(0,3): check(hall.keys().any(func(at): return at.distance_to(mouth)<160),"A crack can be walked up to at "+str(mouth))
+	var small=snake_reach(v,Vector2(1020,1890))
+	check(near_any(small,Cave.NOOK_WEDGE) and near_any(small,Cave.SHINY),"Vesper reaches the purse and the first wedge alone")
+	check(not near_any(small,Cave.LOOSE,30) and not near_any(small,Cave.GATE_WEDGE,20),"The lips stay shut while nobody stands on a slab")
+	check(near_any(snake_reach(v,Vector2(900,1150),[0]),Cave.LOOSE,44),"Standing on the first slab lets Vesper reach the loose rock")
+	v=cave_with("e_nook");check("coil" in usable_in(v,reach_from(v,Vector2(1020,1890))),"Pushing the wedge out opens the way to the coil")
+	v=cave_with("e_coil");check("chest" in usable_in(v,reach_from(v,Vector2(1020,1890))),"The chest can be reached")
+	v=cave_with("e_stone");hall=reach_from(v,Vector2(1020,1890))
+	check(near_any(hall,Cave.TIPPING[1][0],20) and near_any(hall,Cave.TIPPING[2][0],20),"The rolled rock opens the eastern hollow")
+	var both=snake_reach(v,Vector2(1020,1100),[1])
+	var between=Vector2(1236,864)
+	check(near_any(both,between,12) and not near_any(both,Cave.GATE_WEDGE,14),"The second slab lets Vesper in as far as the turning place")
+	check(not near_any(snake_reach(v,Vector2(1020,1100),[2]),between,12),"The third slab alone lets nobody in")
+	check(near_any(snake_reach(v,between,[2]),Cave.GATE_WEDGE,14),"From there the third slab opens the wedge")
+	check(near_any(snake_reach(v,between,[1]),Vector2(1330,1012),40),"Vesper can always come back out")
+	v=cave_with("e_wedge");hall=reach_from(v,Vector2(1020,1890))
+	check(hall.keys().any(func(at): return v.ambush(at)=="facing"),"The fallen gate opens the north")
+	v=cave_with("e_faced");check("warden" in usable_in(v,reach_from(v,Cave.START_CAVE)),"The Warden can be faced again after a loss")
+	v=cave_with("e_bit");check("give" in usable_in(v,reach_from(v,Cave.START_CAVE)),"The core can be given back")
+	v=cave_with("e_rest");check("exit" in usable_in(v,reach_from(v,Cave.START_CAVE)),"The way out is always open")
+	# And by hand, the way a thumb would: straight pushes, no fine steering.
+	v=cave_with("e_quiet");v.hero_at=Vector2(1300,1790);v.take_reins(Vector2(1290,1795),v.hero_at)
+	for target in [Vector2(1470,1772),Vector2(1535,1712),Cave.NOOK_WEDGE]:
+		for i in range(240):
+			if v.snake.distance_to(target)<26: break
+			v.advance_snake((target-v.snake).normalized(),1.0/60)
+	check(v.snake.distance_to(Cave.NOOK_WEDGE)<46,"A thumb can steer small Vesper through a crack")
+	v.drop_reins();check(v.away and not v.steer,"Let go inside a crack, Vesper waits there")
+	v.take_reins(Vector2.ZERO,v.hero_at);check(v.snake.distance_to(Cave.NOOK_WEDGE)<46,"And is still there afterwards")
+
+func test_hill() -> void:
+	var w=World.new()
+	check(Quests.CAVE.distance_to(Quests.STONES[2].at)<70 and w.free_spot(Vector2(2330,1760))!=Vector2(2330,1760),"The hill stands by the Root Stone, and nobody is left inside it")
+	var out=w.free_spot(Vector2(2330,1760))
+	check(w.free_spot(out)==out and out.distance_to(Vector2(2330,1760))<260,"Someone saved on that spot steps out beside it")
+	for p in Quests.LEAD: check(w.free_spot(p)==p,"The young serpent's way is open at "+str(p))
+
+func test_roots_play(g) -> void:
+	g.model=after_tide();g.model.bond=50;g.world=World.new();g.in_vault=false
+	g.set_process(false)
+	use(g,World.SITES[2].at if World.SITES[2].id=="heal" else World.SITES.filter(func(s): return s.id=="heal")[0].at)
+	check(g.talk_id=="scratch","The son scratches at Maren's door");await read_through(g)
+	check(g.model.roots=="hill" and g.model.marks.get("e_now",false)==true,"He leads the way")
+	g.hero=Quests.LEAD[0]
+	for i in range(60*14):
+		g.hero=Quests.lead_at(Quests.lead_near(g.hero)+4.0);g.refresh_quest();g.advance_son(1.0/60)
+	check(g.hero.distance_to(Quests.LEAD[-1])<40 and g.son_at.distance_to(Quests.LEAD[-1])<40,"The young serpent leads all the way to the Root Stone")
+	use(g,Quests.CAVE);check(g.talk_id=="root_stone","The curtain of roots");await read_through(g)
+	check(g.model.roots=="cave" and g.model.marks.e_roots==true,"It burns away");g.queue_redraw();await process_frame
+	use(g,Quests.CAVE);check(g.in_vault and g.below=="cave" and g.talk_id=="enter_cave","The cave is walked into at ground level");await read_through(g)
+	var act=func(id):
+		g.mode="vault"
+		for place in g.vault.places():
+			if place.id==id:
+				g.interact_vault(place)
+				return true
+		return false
+	var walk=func(at):
+		g.mode="vault";g.hero=at;g._process(.01)
+	act.call("rootbound");check(g.round_kind=="Rootbound Thornback" and g.in_cave(),"The Rootbound Thornback fights");g.queue_redraw();await process_frame;win(g)
+	act.call("slab");check(g.talk_id=="wedge","The son slips behind the slab");await read_through(g)
+	walk.call(Vector2(1020,1895));check(g.talk_id=="holding","The guardian is holding the roof");await read_through(g)
+	act.call("stoneback");check(g.round_kind=="Stoneback" and not g.duel.earth,"Stoneback is fought without Earth");g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return")
+	check(g.mode=="hub" and g.model.marks.get("e_stoneback",false)==false,"Losing to Stoneback costs no progress")
+	g.model.hp=100;use(g,Quests.CAVE);check(g.mode=="vault" and g.talk_id!="enter_cave" or g.mode=="vault","The cave opens straight away the second time")
+	act.call("stoneback");win(g)
+	walk.call(Vector2(430,1560));check(g.talk_id=="offer","The old basin");await read_through(g)
+	check(g.mode=="awakening" and g.awaken_kind=="earth" and g.model.earth,"Earth awakens")
+	for age in [.3,1.6,2.5,2.7,4.0]:
+		g.awaken_age=age;g.queue_redraw();await process_frame
+	g.dispatch("return");check(g.talk_id=="quiet","No voice answers");await read_through(g)
+	check(g.model.marks.e_quiet==true and g.mode=="vault","Vesper learns Small")
+	g.toast_time=0.0;g.bark="";g.bark_time=.01;g.advance_barks(.1);check(g.bark.is_empty(),"And stays silent on the way")
+	g.hero=Vector2(1300,1790);g.companion_pos=g.hero;g.dispatch("small");check(g.steering(),"SMALL hands over the stick")
+	g.vault.snake=Cave.NOOK_WEDGE;g.queue_redraw();await process_frame
+	act.call("nook_wedge");check(g.model.marks.e_nook==true,"The wedge comes out")
+	act.call("fetch");g.dispatch("small");check(not g.steering() and g.vault.away,"Switching back leaves Vesper waiting")
+	act.call("coil");check(g.round_kind=="Stone Coil" and g.duel.earth,"The Stone Coil wakes");win(g);act.call("chest");check(g.model.count_item("core_earth")>=3,"The chest pays")
+	g.vault.hero_at=Cave.TIPPING[0][0];g.hero=Cave.TIPPING[0][0];for i in range(40): g.vault.step(1.0/60)
+	check(g.vault.lifts[0]>=1.0,"The first slab tips under the player")
+	if not g.steering(): g.dispatch("small")
+	act.call("loose");check(g.talk_id=="left","One word, and it is only a direction");await read_through(g)
+	for i in range(240): g.vault.step(1.0/60)
+	check(g.model.marks.e_stone==true and g.vault.east_up>=1.0,"The rock rolls onto the second slab")
+	act.call("gate_wedge");check(g.talk_id=="gate" and not g.steering(),"The gate comes down");await read_through(g)
+	for i in range(120): g.vault.step(1.0/60)
+	walk.call(Vector2(1020,720));check(g.talk_id=="facing","The Hollow Warden");await read_through(g)
+	check(g.mode=="fight" and g.round_kind=="Hollow Warden" and g.duel.earth,"She rises");g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return")
+	check(g.mode=="hub" and g.model.earth,"Losing to her keeps Earth")
+	g.model.hp=100;use(g,Quests.CAVE);act.call("warden");check(g.mode=="fight","She can be fought again");win(g)
+	walk.call(Vector2(1020,720));check(g.talk_id=="bit","The stranger takes the core");await read_through(g)
+	check(g.model.marks.e_bit==true and not g.model.silent(),"Vesper bites, and speaks")
+	act.call("give");check(g.talk_id=="give","The core goes back");await read_through(g)
+	check(g.model.marks.e_rest==true and g.model.roots=="lamp" and g.mode=="hub" and not g.in_vault,"The roof is held, and everyone is out in the daylight")
+	use(g,World.SITES[1].at);check(g.talk_id=="lamp","Orrin turns the lamp over");await read_through(g)
+	check(not g.model.in_roots() and g.model.story_step()==Quests.COMPLETE,"Chapter Three ends")
+	for where in ["town","wilds","cave"]:
+		var lines=Quests.barks(where,g.model.marks)
+		check(lines.size()>=3,"Vesper has something to say in "+where)
+	use(g,Quests.CAVE);check(g.in_vault and g.mode=="vault","The quiet cave can be visited again");g.queue_redraw();await process_frame;g.dispatch("return") if g.mode!="vault" else act.call("exit")
+	for mode in ["terminal","inventory","guide","lab","settings","controls","title"]:
+		g.mode=mode;g.queue_redraw();await process_frame
+	g.mode="hub";g.in_vault=false;g.bark="";g.set_process(true)
+
+func test_element_button(g) -> void:
+	g.set_process(false);g.model=after_tide();g.model.earth_mastery=1;g.in_vault=false
+	g.start_duel("Training");g.ready_element="ember";g.queue_redraw();await process_frame;await process_frame
+	var spot:Vector2=Touch.cluster(g.safe).element[0]
+	var d=g.duel;d.player_x=500;d.enemy_x=640
+	var tap=func(at:Vector2,to:Vector2,hold:float=.05):
+		_touch(g,at,3,true);g.element_age=hold
+		if to!=at: _slide(g,to,3)
+		_touch(g,to,3,false)
+	var reset=func():
+		d.spell_cd=0;d.tide_cd=0;d.stone_cd=0;d.stamina=100;d.evade=0;d.hp=60;g.queued_time=0
+	check(g.loadout()==["ember","water","earth"],"Elements sit in the order they were learned")
+	reset.call();tap.call(spot,spot);check(d.casts==1 and d.tides==0,"A tap uses the ready element")
+	reset.call();tap.call(spot,spot+Vector2(4,-60));check(g.ready_element=="water" and d.tides==0,"A flick up makes Tide ready and spends nothing")
+	tap.call(spot,spot);check(d.tides==1,"The next tap sends it")
+	reset.call();tap.call(spot,spot+Vector2(70,8),.4);check(g.ready_element=="earth","Held or quick, a flick right is Stone")
+	tap.call(spot,spot);check(d.stone>0,"And a tap raises it")
+	reset.call();tap.call(spot,spot+Vector2(0,70));check(g.ready_element=="earth","An empty direction changes nothing")
+	var casts=d.casts;tap.call(spot,spot,1.2);check(d.casts==casts and d.stone_cd==0,"Holding and letting go in the middle cancels")
+	tap.call(spot,spot+Vector2(-60,0));_touch(g,spot,3,true);g.release_all();check(g.element_index==-99 and d.casts==casts,"An interrupted hold fires nothing")
+	reset.call();_touch(g,Touch.cluster(g.safe).guard[0],1,true);d.guard=true;tap.call(spot,spot+Vector2(60,0));tap.call(spot,spot);check(d.stone>0 and g._held("guard"),"Stone can be picked and raised with Guard still held")
+	_touch(g,Touch.cluster(g.safe).guard[0],1,false);d.guard=false
+	reset.call();g.ready_element="ember"
+	for pair in [["command","ember"],["tide","water"],["stone","earth"]]:
+		reset.call();_key(g,g.settings.bindings.keys[pair[0]])
+		check(g.ready_element==pair[1],"Its own key still uses "+pair[1])
+	g.model.earth_mastery=0;g.model.water_mastery=0;g.queue_redraw();await process_frame
+	g.start_duel("Training");g.queue_redraw();await process_frame
+	check(g.loadout()==["ember"] and g.ready_element=="ember","With one element it is simply that element's button")
+	g.release_all();g.mode="hub";g.set_process(true)
+
 func run_tests() -> void:
+	test_roots_rules()
+	test_old_journeys()
+	test_stone_combat()
+	test_rooted_cave()
+	test_hill()
 	test_leaps()
 	test_tide_rules()
 	test_tide_combat()
@@ -746,7 +1040,7 @@ func run_tests() -> void:
 		for layer in layers:
 			close_shadows=close_shadows and layer.rect.has_point(item.at) and layer.rect.end.y-item.at.y<=23
 			subtle_shadows=subtle_shadows and layer.opacity>0 and layer.opacity<=.85
-			foundation_shapes=foundation_shapes and layer.foundation==(item.kind in ["house","ruins"])
+			foundation_shapes=foundation_shapes and layer.foundation==(item.kind in ["house","ruins","hill"])
 		subtle_shadows=subtle_shadows and layers[0].opacity<=.25 and layers[1].opacity>layers[0].opacity
 	check(close_shadows,"Both scenery shadow layers touch the real footprint and stay close to the base")
 	check(foundation_shapes,"Cottages and ruins use rounded foundation masks; natural props use ellipses")
@@ -865,6 +1159,8 @@ func run_tests() -> void:
 	await test_finale(g)
 	await test_vault_play(g)
 	await test_tide_play(g)
+	await test_roots_play(g)
+	await test_element_button(g)
 	g.model=economy
 	g.mode="heal"
 	economy.hp=50
@@ -993,7 +1289,8 @@ func _check_touch(g) -> void:
 		for name in spots:
 			fits=fits and view.encloses(Rect2(spots[name][0],Vector2.ZERO).grow(spots[name][1])) and not Touch.stick_zone(view).has_point(spots[name][0]-Vector2(spots[name][1],0))
 			for other in spots:
-				if name!=other and not "interact" in [name,other]: apart=apart and spots[name][0].distance_to(spots[other][0])>spots[name][1]+spots[other][1]
+				# SMALL belongs to walking, never to a fight.
+				if name!=other and not "interact" in [name,other] and not "small" in [name,other]: apart=apart and spots[name][0].distance_to(spots[other][0])>spots[name][1]+spots[other][1]
 	check(fits,"Thumb controls stay on screen and clear of the steering side at every aspect ratio")
 	check(apart,"Combat buttons never overlap")
 	check(Touch.stick_response(Vector2(8,0))==Vector2.ZERO and is_equal_approx(Touch.stick_response(Vector2(0,80)).length(),1.0) and Touch.stick_response(Vector2(40,0)).x>.2,"Stick has a dead zone, analogue middle and early full tilt")

@@ -53,7 +53,8 @@ const Vault = preload("res://scripts/vault.gd")
 var vault = Vault.new()
 var in_vault: bool = false
 const Drowned = preload("res://scripts/drowned.gd")
-# Which place below ground: "vault" or "tide".
+const Cave = preload("res://scripts/cave.gd")
+# Which place away from the open world: "vault", "tide" or "cave".
 var below: String = "vault"
 var awaken_kind: String = "ember"
 # What the companion is saying aloud while walking, and when it speaks next.
@@ -64,6 +65,19 @@ var surface_spot: Vector2 = Vector2.ZERO
 # Vesper's flame travelling to whatever it is asked to burn.
 var breath: Dictionary = {}
 var gate_burn: float = 9.0
+var root_burn: float = 9.0
+# How far along his way the young serpent has led.
+var son_walk: float = -1.0
+var son_face: float = 1.0
+var son_at: Vector2 = Vector2.INF
+var small_moving: bool = false
+# The element a tap will use, and the touch that may be choosing another.
+var ready_element: String = "ember"
+var element_index: int = -99
+var element_from: Vector2 = Vector2.ZERO
+var element_pos: Vector2 = Vector2.ZERO
+var element_age: float = 0.0
+const ELEMENTS = {"ember":{"action":"command","icon":"ember","label":"EMBER"},"water":{"action":"tide","icon":"tide","label":"TIDE"},"earth":{"action":"stone","icon":"stone","label":"STONE"}}
 var settings = Settings.new()
 var sound: Sound
 var previous_available: bool = false
@@ -249,6 +263,7 @@ func _ready() -> void:
 	previous_available=Progress.has_previous()
 	if not model.location.is_empty():
 		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
+	hero = world.free_spot(hero)
 	companion_pos = hero + Vector2(-36,20)
 	settle_view()
 	set_process(true)
@@ -261,6 +276,8 @@ func _process(delta: float) -> void:
 	toast_time = maxf(0, toast_time - delta)
 	sound.scene(mode,hero.x,delta)
 	gate_burn += delta
+	root_burn += delta
+	if element_index!=-99: element_age += delta
 	advance_barks(delta)
 	if not breath.is_empty():
 		breath.age += delta
@@ -274,18 +291,27 @@ func _process(delta: float) -> void:
 		if joy_value.length() > .01: axis = joy_value
 		joy_age+=delta
 		advance_explorer(axis,delta)
+		advance_son(delta)
 		collect_nearby()
 		advance_elder(delta)
 	elif mode == "vault":
 		vault.marks = model.marks
-		if vault.step(delta)=="out":
-			sound.play("dodge",.6)
-			notify("The draught snuffs a flame out. Try starting somewhere else.")
+		if below=="cave":
+			vault.hero_at = hero
+			vault.scene = ""
+		match vault.step(delta):
+			"out":
+				sound.play("dodge",.6)
+				notify("The draught snuffs a flame out. Try starting somewhere else.")
+			"back": companion_pos = vault.snake if vault.snake.distance_to(hero)<760.0 else hero+Vector2(-36,20)
+			"lift": sound.play("slab",1.25)
+			"drop": sound.play("slab",.95)
 		var axis = Vector2(_axis("right","left"),_axis("down","up"))
 		if axis.length() > 1: axis = axis.normalized()
 		if joy_value.length() > .01: axis = joy_value
 		joy_age+=delta
-		advance_explorer(axis,delta)
+		if steering(): advance_small(axis,delta)
+		else: advance_explorer(axis,delta)
 		var waiting: String = vault.ambush(hero)
 		if not waiting.is_empty(): start_talk(waiting)
 	elif mode == "awakening":
@@ -293,10 +319,17 @@ func _process(delta: float) -> void:
 		awaken_age += delta
 		if before<AWAKEN_FLASH and awaken_age>=AWAKEN_FLASH:
 			sound.play("awaken",1.0,0.0)
-			sound.play("tide_hit" if awaken_kind=="water" else "fire_cast",.8,0.0)
+			sound.play({"water":"tide_hit","earth":"quake"}.get(awaken_kind,"fire_cast"),.8,0.0)
 	elif mode == "talk":
 		if in_vault:
 			vault.marks = model.marks
+			if below=="cave":
+				var line_before: int = vault.scene_line if vault.scene==talk_id else -1
+				vault.scene = talk_id
+				vault.scene_line = talk_line
+				if talk_line!=line_before: cave_cue(talk_id,talk_line)
+				var focus: Vector2 = vault.focus()
+				if focus!=Vector2.INF: view_focus = view_focus.lerp(focus,1.0-exp(-2.2*minf(delta,.15)))
 			vault.step(delta)
 			# Lift the view so the waking map is on screen.
 			if talk_id=="map": view_focus = view_focus.lerp(Vector2(810,400),1.0-exp(-1.8*minf(delta,.15)))
@@ -371,9 +404,74 @@ func refresh_quest() -> void:
 	var usable = Quests.places(step,model.marks)
 	# Once opened, the steps stay open.
 	if step!="gate" and step!="vault" and model.marks.get("v_gate",false)==true and not model.in_prologue(): usable.append_array(Quests.places("gate",model.marks))
+	if step!="hill" and step!="cave" and model.marks.get("e_roots",false)==true: usable.append_array(Quests.places("cave",model.marks))
 	if step!="sluice" and step!="drown" and model.marks.get("t_gate",false)==true and not model.in_prologue(): usable.append_array(Quests.places("sluice",model.marks))
 	world.quest = {"step":model.prologue,"marks":model.marks,"places":usable,"burn":gate_burn,
-		"drain":model.tide!="call" and model.ruin==Quests.COMPLETE,"elder":Quests.elder(world.clock),"alert":elder_alert,"talk":talk_id,"line":talk_line}
+		"drain":model.tide!="call" and model.ruin==Quests.COMPLETE,"elder":Quests.elder(world.clock),"alert":elder_alert,"talk":talk_id,"line":talk_line,"roots":root_burn}
+	son_at = Vector2.INF
+	if step=="scratch": son_at = Quests.LEAD[0]+Vector2(-112,-6)
+	elif step=="hill": son_at = Quests.lead_at(maxf(0.0,son_walk))
+	elif talk_id=="outside": son_at = Quests.CAVE+Vector2(62,22)
+	if son_at!=Vector2.INF:
+		world.quest["son"] = son_at
+		world.quest["son_face"] = son_face if step=="hill" else signf(hero.x-son_at.x+.1)
+
+## He keeps a little ahead, and waits when the player falls behind.
+func advance_son(delta: float) -> void:
+	if model.story_step()!="hill":
+		son_walk = -1.0
+		return
+	var goal = minf(Quests.lead_near(hero)+165.0,Quests.lead_length())
+	if son_walk<0.0: son_walk = 0.0 if hero.distance_to(Quests.LEAD[0])<300.0 else goal
+	var before = Quests.lead_at(son_walk)
+	son_walk = move_toward(son_walk,maxf(son_walk,goal),delta*330.0)
+	var moved = Quests.lead_at(son_walk).x-before.x
+	if absf(moved)>.2: son_face = signf(moved)
+	elif goal<=son_walk and absf(hero.x-before.x)>30.0: son_face = signf(hero.x-before.x)
+
+func steering() -> bool:
+	return in_vault and below=="cave" and vault.steer
+
+## Small Vesper goes where the stick says, and the player stays where they are.
+func advance_small(axis: Vector2, delta: float) -> void:
+	var before = vault.snake
+	vault.advance_snake(axis.limit_length(1.0),delta)
+	small_moving = vault.snake.distance_to(before)>.05
+	world_moving = false
+	if absf(axis.x)>.15: player_face = signf(axis.x)
+	companion_pos = vault.snake
+	var middle = vault.snake.lerp(hero,.22) if vault.snake.distance_to(hero)<900.0 else vault.snake
+	view_focus = view_focus.lerp(middle,1.0-exp(-4.5*minf(delta,.15)))
+
+func toggle_small() -> void:
+	if not in_vault or below!="cave" or mode!="vault" or model.marks.get("e_quiet",false)!=true: return
+	reset_joy()
+	if vault.steer:
+		vault.drop_reins()
+		companion_pos = vault.snake
+		sound.play("dodge",1.3)
+	else:
+		vault.take_reins(companion_pos,hero)
+		companion_pos = vault.snake
+		sound.play("dodge",1.7)
+
+func cave_cue(id: String, line: int) -> void:
+	match [id,line]:
+		["wedge",4]:
+			sound.play("slab")
+			vault.tremble = .4
+		["roof",0]: sound.play("slab",.9)
+		["bit",5]: sound.play("glass")
+		["give",8]:
+			sound.play("quake",1.15)
+			vault.tremble = 1.4
+		["roof",3]: sound.play("awaken",.7,0.0)
+		["roof",7]:
+			sound.play("quake",.85)
+			vault.tremble = 2.0
+		["facing",3]:
+			sound.play("quake",.9)
+			vault.tremble = 1.2
 
 ## Being seen fills a short alarm; the fight starts when it is full.
 func advance_elder(delta: float) -> void:
@@ -506,6 +604,66 @@ func finish_talk() -> void:
 			if model.tide_mark("t_stranger"): model.complete_tide("drown")
 			save_game()
 			return
+		"scratch","lamp":
+			model.complete_roots(id)
+			save_game()
+			if id=="lamp": notify("The story rests here for now. %s has more to say, all over town." % model.display_beast())
+			return
+		"root_stone":
+			if model.roots_mark("e_roots"):
+				breathe_at(Quests.CAVE-Vector2(0,60))
+				root_burn = 0.0
+				sound.play("fire_hit",.8)
+				model.complete_roots("hill")
+			save_game()
+			return
+		"enter_cave","holding","quiet","wedge","left","gate":
+			mode = "vault"
+			finish_cave_talk(id)
+			save_game()
+			return
+		"offer":
+			mode = "vault"
+			if model.awaken_earth():
+				save_game()
+				mode = "awakening"
+				awaken_kind = "earth"
+				awaken_age = 0.0
+				sound.play("slab",.7,0.0)
+			return
+		"facing":
+			mode = "vault"
+			model.roots_mark("e_faced")
+			save_game()
+			tide_fight("Hollow Warden","e_warden")
+			return
+		"bit":
+			mode = "vault"
+			model.roots_mark("e_bit")
+			companion_pos = Cave.LAMP_FELL+Vector2(30,24)
+			save_game()
+			return
+		"give":
+			# Back to the middle of the cave, where the roof is coming down.
+			mode = "vault"
+			hero = Cave.COLUMN+Vector2(210,120)
+			companion_pos = Cave.COLUMN+Vector2(120,96)
+			world_direction = Vector2.LEFT
+			settle_view()
+			start_talk("roof")
+			return
+		"roof":
+			model.roots_mark("e_rest")
+			surface_spot = Quests.CAVE+Vector2(-20,34)
+			leave_vault()
+			companion_pos = hero+Vector2(-70,14)
+			save_game()
+			start_talk("outside")
+			return
+		"outside":
+			model.complete_roots("cave")
+			save_game()
+			return
 		"theory":
 			mode = "lab"
 			return
@@ -529,11 +687,30 @@ func finish_talk() -> void:
 		_: model.complete(id)
 	save_game()
 
+func finish_cave_talk(id: String) -> void:
+	match id:
+		"enter_cave": model.marks["e_seen"] = true
+		"holding": model.roots_mark("e_met")
+		"wedge":
+			model.roots_mark("e_slab")
+		"quiet":
+			if model.roots_mark("e_quiet"): notify("%s can be Small now. Tap SMALL to go where you can't." % model.display_beast() if touch_mode else "%s can be Small now. Press %s to go where you can't." % [model.display_beast(),settings.bindings.label("command")])
+		"left":
+			if model.roots_mark("e_stone"): sound.play("slab",1.1)
+
 func resume_hatching() -> void:
 	mode = "intro"
 	dialogue_index = 2
 
 func interact_quest(place: Dictionary) -> void:
+	if place.id=="q_cave":
+		if model.marks.get("e_roots",false)!=true: start_talk("root_stone")
+		elif model.roots=="cave" and model.marks.get("e_rest",false)==true: start_talk("outside")
+		else:
+			var fresh: bool = model.marks.get("e_seen",false)!=true
+			enter_vault("cave")
+			if fresh: start_talk("enter_cave")
+		return
 	if place.id=="q_sluice":
 		if model.tide_mark("t_gate"):
 			sound.play("wheel",.7)
@@ -615,7 +792,7 @@ func enter_vault(place: String = "vault") -> void:
 	surface_spot = hero
 	in_vault = true
 	below = place
-	vault = Drowned.new() if place=="tide" else Vault.new()
+	vault = Drowned.new() if place=="tide" else Cave.new() if place=="cave" else Vault.new()
 	vault.marks = model.marks
 	vault.refresh()
 	hero = vault.entry()
@@ -628,6 +805,7 @@ func enter_vault(place: String = "vault") -> void:
 
 func leave_vault() -> void:
 	in_vault = false
+	small_moving = false
 	hero = surface_spot
 	companion_pos = hero+Vector2(-36,20)
 	world_direction = Vector2.DOWN
@@ -672,9 +850,47 @@ func interact_tide(id: String) -> void:
 		if model.marks.get("t_words",false)!=true: start_talk("words")
 		else: tide_fight("Tide Warden","t_warden")
 
+func interact_cave(id: String) -> void:
+	match id:
+		"slab": start_talk("wedge")
+		"rootbound": tide_fight("Rootbound Thornback","e_root")
+		"stoneback": tide_fight("Stoneback","e_stoneback")
+		"coil": tide_fight("Stone Coil","e_coil")
+		"warden": tide_fight("Hollow Warden","e_warden")
+		"give": start_talk("give")
+		"loose": start_talk("left")
+		"chest":
+			if model.roots_mark("e_chest"):
+				sound.play("coins")
+				save_game()
+				notify("Found 3 Earth cores, 2 Fire cores and 40 coins.")
+		"fetch":
+			if model.roots_mark("e_fetch"):
+				sound.play("coins")
+				save_game()
+				notify("%s drags out an old purse: 25 coins and 2 herbs." % model.display_beast())
+		"nook_wedge":
+			if model.roots_mark("e_nook"):
+				sound.play("slab")
+				vault.tremble = .5
+				save_game()
+				notify("The slab leans over and lies down. The way east is open.")
+		"gate_wedge":
+			if model.roots_mark("e_wedge"):
+				sound.play("slab",.8)
+				sound.play("slam",.8)
+				vault.tremble = 1.0
+				vault.drop_reins()
+				vault.away = false
+				companion_pos = vault.snake
+				save_game()
+				start_talk("gate")
+
 ## Now and then the companion says whatever is on its mind.
 func advance_barks(delta: float) -> void:
-	if not model.water or model.in_tide() or not mode in ["hub","vault"] or toast_time>0.0: return
+	# Earth is heavy. Until it can be held, there is no voice at all.
+	if model.silent(): bark = ""
+	if not model.water or model.in_tide() or model.silent() or not mode in ["hub","vault"] or toast_time>0.0: return
 	bark_time -= delta
 	if bark_time>0.0: return
 	if not bark.is_empty():
@@ -682,9 +898,9 @@ func advance_barks(delta: float) -> void:
 		bark_time = randf_range(32.0,60.0)
 		return
 	var where = below if in_vault else "town" if hero.x<1260 else "wilds"
-	var list = Quests.BARKS[where]
+	var list = Quests.barks(where,model.marks)
 	# Every line of a place is heard once before any repeats.
-	var index = int(bark_seen.get(where,randi()%list.size()))
+	var index = int(bark_seen.get(where,randi()%list.size()))%list.size()
 	bark_seen[where] = (index+1)%list.size()
 	bark = list[index]
 	bark_time = 2.2+bark.length()*.065
@@ -696,6 +912,9 @@ func interact_vault(place: Dictionary) -> void:
 		return
 	if below=="tide":
 		interact_tide(id)
+		return
+	if below=="cave":
+		interact_cave(id)
 		return
 	if id=="exit": leave_vault()
 	elif id in ["mural1","mural2"]: start_talk(id)
@@ -771,11 +990,14 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_press_at(to_local(event.position), event.index)
 		else:
+			if event.index==element_index: element_pos = to_local(event.position)
 			_release(event.index)
 	elif event is InputEventScreenDrag:
 		if event.index == joy_index: drag_joy(to_local(event.position))
+		elif event.index==element_index: element_pos = to_local(event.position)
 	elif event is InputEventMouseMotion:
 		if joy_index == -1: drag_joy(to_local(event.position))
+		elif element_index==-1: element_pos = to_local(event.position)
 	elif event is InputEventMouseButton and event.device != -1:
 		if not OS.has_feature("mobile"): touch_mode = false
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -814,8 +1036,13 @@ func press_control(code: int) -> void:
 	match mode:
 		"hub","vault":
 			if action in ["interact","terminal"]: dispatch(action)
+			elif action=="command" and mode=="vault": dispatch("small")
 		"fight":
-			if action in ["strike","command","tide","evade"]: combat_press(action)
+			if action in ["strike","command","tide","stone","evade"]:
+				# A key uses its own element at once, and leaves it ready.
+				for id in ELEMENTS:
+					if ELEMENTS[id].action==action and id in loadout(): ready_element = id
+				combat_press(action)
 			elif action in ["heal_core","cycle_core"]: dispatch(action)
 		"title":
 			if action=="interact": dispatch("continue" if model.stage>0 else "new")
@@ -855,8 +1082,35 @@ func start_joy(pos: Vector2, index: int) -> void:
 	joy_base = joy_center() if pos.distance_to(joy_center())<=stick_radius() else pos
 	update_joy(pos)
 
+## Which elements come to the fight: four at most, one for each direction.
+func loadout() -> Array:
+	return model.elements().slice(0,Touch.PETALS.size())
+
+func start_element(pos: Vector2, index: int) -> void:
+	element_index = index
+	element_from = pos
+	element_pos = pos
+	element_age = 0.0
+
+func element_flick() -> int:
+	var way = Touch.flick(element_pos-element_from,settings.button_size)
+	return way if way<loadout().size() else -1
+
+## Letting go picks the element the thumb went to. A tap uses the ready one.
+func finish_element() -> void:
+	var way = element_flick()
+	var moved = Touch.flick(element_pos-element_from,settings.button_size)>=0
+	var brief = element_age<=Touch.TAP_TIME
+	element_index = -99
+	if mode!="fight": return
+	if way>=0:
+		ready_element = loadout()[way]
+		sound.play("tap",1.3,.02)
+	elif not moved and brief: combat_press(ELEMENTS[ready_element].action if not loadout().is_empty() else "command")
+
 func _release(index: int) -> void:
 	holds.erase(index)
+	if element_index==index and index!=-99: finish_element()
 	if joy_index!=index: return
 	var tapped = mode in ["hub","vault"] and joy_age<.22 and joy_knob.distance_to(joy_start)<14.0
 	reset_joy()
@@ -868,6 +1122,7 @@ func release_all() -> void:
 	queued_action = ""
 	queued_time = 0.0
 	retreat_held = 0.0
+	element_index = -99
 	reset_joy()
 
 func hit_at(pos: Vector2) -> Dictionary:
@@ -891,7 +1146,8 @@ func _press_at(pos: Vector2, index: int) -> void:
 		if h.action in ["guard","retreat"]:
 			if index == -1: mouse_hold = h.action
 			else: holds[index] = h.action
-		elif h.action in ["strike","evade","command","tide"]: combat_press(h.action)
+		elif h.action=="element": start_element(pos,index)
+		elif h.action in ["strike","evade"]: combat_press(h.action)
 		elif h.enabled: dispatch(h.action)
 		return
 	if mode=="talk":
@@ -910,7 +1166,10 @@ func _press_at(pos: Vector2, index: int) -> void:
 	elif mode in ["hub","vault"]: tap_world(pos)
 
 func combat_ready(action: String) -> bool:
-	if duel==null or duel.result!=0 or duel.guard or duel.evade>0: return false
+	if duel==null or duel.result!=0 or duel.evade>0: return false
+	# The companion can raise Stone while the player is already guarding.
+	if action=="stone": return duel.earth and duel.stone_cd<=0 and duel.stamina>=duel.STONE_COST
+	if duel.guard: return false
 	match action:
 		"strike": return duel.attack_cd<=0 and duel.stamina>=16
 		"evade": return duel.stamina>=25
@@ -921,7 +1180,7 @@ func combat_ready(action: String) -> bool:
 func combat_press(action: String) -> void:
 	if mode!="fight" or duel==null: return
 	if action=="command" and not duel.fire: dispatch(action)
-	elif action=="tide" and not duel.water: return
+	elif action=="tide" and not duel.water or action=="stone" and not duel.earth: return
 	elif combat_ready(action) and hit_pause<=0.0: dispatch(action)
 	else:
 		queued_action = action
@@ -945,6 +1204,9 @@ func advance_retreat(delta: float) -> void:
 
 ## Tapping the highlighted creature, door or item is the same as its button.
 func tap_world(pos: Vector2) -> void:
+	if in_vault and below=="cave" and vault.crack_near(pos-bounds.position+camera_origin()):
+		if not steering(): toggle_small()
+		return
 	var item = near_site()
 	if item.is_empty(): return
 	var at: Vector2 = target_position(item)
@@ -991,7 +1253,7 @@ func notify(msg: String) -> void:
 	toast_time = 3.5
 
 func near_site() -> Dictionary:
-	return area().near(hero,model.looted,model.stage)
+	return area().near(vault.snake if steering() else hero,model.looted,model.stage)
 
 func interact_world() -> void:
 	var site = near_site()
@@ -1021,7 +1283,7 @@ func interact_world() -> void:
 			start_duel(site.kind,site.id)
 
 func finish_duel(won: bool) -> void:
-	result_text = model.reward(round_kind,won,int(duel.hp),duel.casts,duel.tides)
+	result_text = model.reward(round_kind,won,int(duel.hp),duel.casts,duel.tides,duel.stones)
 	world.mark_encounter(active_encounter,won)
 	after_result = ""
 	if round_kind=="Training" and won and model.complete("spar"): after_result = "sent"
@@ -1030,6 +1292,7 @@ func finish_duel(won: bool) -> void:
 		after_result = "found"
 	elif active_encounter=="q_elder" and won: model.marks["elder"] = true
 	elif active_encounter in ["t_husk","t_stalker","t_warden"] and won: model.tide_mark(active_encounter)
+	elif active_encounter in ["e_root","e_stoneback","e_coil","e_warden"] and won: model.roots_mark(active_encounter)
 	elif active_encounter in ["v_sentry","v_watch","v_hollow"] and won: model.vault_mark(active_encounter)
 	if not won and round_kind!="Training":
 		in_vault = false
@@ -1045,9 +1308,11 @@ func finish_duel(won: bool) -> void:
 func objective() -> String:
 	if model.in_prologue(): return Quests.goal(model.prologue,model.marks)
 	if in_vault and below=="tide": return Quests.tide_goal(model.marks) if model.tide=="drown" else "The water is calm now."
+	if in_vault and below=="cave": return Quests.cave_goal(model.marks).format({"beast":model.display_beast()}) if model.roots in ["hill","cave"] else "The cave is still. The day comes in."
 	if in_vault: return "The vault is quiet now." if model.ruin==Quests.COMPLETE else Quests.vault_goal(model.marks)
 	if model.in_ruin(): return Quests.goal(model.ruin,model.marks)
 	if model.in_tide(): return Quests.goal(model.tide,model.marks)
+	if model.in_roots(): return Quests.goal(model.roots,model.marks)
 	if model.training == 0: return "Win a training bout at the arena."
 	if not model.counter: return "Learn Ivara's counter technique."
 	if not model.fire and model.count_item("core_ember")<2:
@@ -1059,7 +1324,7 @@ func objective() -> String:
 		return "Awaken Fire at the research station."
 	if model.mastery < 10: return "Practice Fire in training or hunts (mastery 10)."
 	if model.stage < 4: return "Challenge the Ember Sentinel."
-	if model.ember_complete(): return "Chapter Two complete. More rooms wait, in a later version."
+	if model.ember_complete(): return "Chapter Three complete. The lamps come next, in a later version."
 	if model.mastery>=model.fire_cap:
 		var need:int=model.breakthrough_cost()
 		var have:int=model.count_item("core_ember")
@@ -1110,7 +1375,9 @@ func enter_journey() -> void:
 	hero = World.SPAWN
 	if not model.location.is_empty():
 		hero = Vector2(float(model.location.get("x",World.SPAWN.x)),float(model.location.get("y",World.SPAWN.y))).clamp(Vector2(42,42),World.SIZE-Vector2(42,42))
+	hero = world.free_spot(hero)
 	companion_pos = hero+Vector2(-36,20)
+	son_walk = -1.0
 	settle_view()
 	previous_available = Progress.has_previous()
 
@@ -1146,7 +1413,7 @@ func dispatch(action: String) -> void:
 		return
 	if action in ["return","back_title","cancel_name","controls_done"]: sound.play("back",1.0,0.0)
 	elif action in ["new_confirmed","continue","train"]: sound.play("confirm",1.0,0.0)
-	elif not action in ["strike","evade","command","tide","retreat","interact","heal_core","talk_next"]: sound.play("tap",1.0,.02)
+	elif not action in ["strike","evade","command","tide","stone","small","retreat","interact","heal_core","talk_next"]: sound.play("tap",1.0,.02)
 	match action:
 		"new":
 			if mode=="title" and model.stage>0:
@@ -1240,7 +1507,7 @@ func dispatch(action: String) -> void:
 		"return":
 			if mode=="awakening":
 				if awaken_age<AWAKEN_FLASH: return
-				after_result = "words" if awaken_kind=="water" else "ember"
+				after_result = {"water":"words","earth":"quiet"}.get(awaken_kind,"ember")
 			treatment_kind=""
 			mode = "terminal" if mode in ["inventory","guide"] else ("lab" if mode=="forge" else ("vault" if in_vault else "hub"))
 			holds.clear()
@@ -1305,6 +1572,9 @@ func dispatch(action: String) -> void:
 			if mode=="fight" and duel != null: duel.command()
 		"tide":
 			if mode=="fight" and duel != null: duel.tide()
+		"stone":
+			if mode=="fight" and duel != null: duel.call_stone()
+		"small": toggle_small()
 		"evade":
 			if mode=="fight" and duel != null:
 				var axis = _axis("right","left")
@@ -1340,6 +1610,7 @@ func start_duel(kind: String, encounter_id: String = "") -> void:
 	round_kind = kind
 	duel = Duel.new(model,kind)
 	if model.count_item(selected_core)==0: cycle_core()
+	if not ready_element in loadout(): ready_element = "ember"
 	result_elapsed=0.0
 	fight_zoom=1.0
 	hit_pause=0.0
@@ -1467,7 +1738,7 @@ func draw_title() -> void:
 		button(Rect2(62,418,385,68),"Begin journey","new",true)
 	button(Rect2(62,566,385,56),"Settings","settings")
 	Touch.draw_icon(self,"gear",Vector2(96,594),34)
-	tx(Vector2(62,671),"Chapter One   ·   v%s" % ProjectSettings.get_setting("application/config/version",""),16,DIM)
+	tx(Vector2(62,671),"Chapters One to Three   ·   v%s" % ProjectSettings.get_setting("application/config/version",""),16,DIM)
 
 func draw_confirm_new() -> void:
 	draw_title()
@@ -1507,7 +1778,7 @@ func draw_settings() -> void:
 	backdrop(.55)
 	# The real controls sit where they will be in play, as a live preview.
 	draw_joystick()
-	for spot in [["strike","sword","STRIKE"],["guard","shield","GUARD"],["evade","evade","EVADE"],["command","ember","EMBER"],["tide","tide","TIDE"],["heal_core","heal","HEAL"]]:
+	for spot in [["strike","sword","STRIKE"],["guard","shield","GUARD"],["evade","evade","EVADE"],["element",ELEMENTS[ready_element].icon,ELEMENTS[ready_element].label],["heal_core","heal","HEAL"]]:
 		var place=thumb_spots()[spot[0]]
 		Touch.round_button(self,place[0],place[1],spot[1],spot[2],spot[0]=="strike",true,false)
 	var box=Rect2(388,bounds.position.y+14,470,692)
@@ -1772,7 +2043,7 @@ func draw_world_view() -> void:
 	var cam=camera_origin()
 	if in_vault:
 		vault.marks=model.marks
-		vault.draw(self,cam,hero,elapsed,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving and mode=="vault","walk_time":walk_time,"facing":player_face,"focus":near_site() if mode=="vault" else {}},world.glow,world.ground_shadow)
+		vault.draw(self,cam,hero,elapsed,bounds,{"companion":companion_pos,"direction":world_direction,"moving":world_moving and mode=="vault","snake_moving":small_moving and mode=="vault","walk_time":walk_time,"facing":player_face,"focus":near_site() if mode=="vault" else {}},world.glow,world.ground_shadow)
 		draw_breath()
 		draw_texture_rect(vignette,bounds,false)
 		return
@@ -1808,7 +2079,7 @@ func draw_hub() -> void:
 	var goal=objective()
 	var goal_w=minf(ThemeDB.fallback_font.get_string_size(goal,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x,550.0)+36.0
 	panel(Rect2(640-goal_w*.5,bounds.position.y+18,goal_w,62),Color(.035,.09,.10,.80),Color(.35,.46,.42,.7),9)
-	ct(Vector2(640,bounds.position.y+39),"THE SERPENT'S DEBT  ·  DAY %d" % Quests.DAYS.get(model.prologue,1) if model.in_prologue() else "WHAT THE SENTINEL KEPT" if model.in_ruin() else "WHAT THE RIVER REMEMBERS" if model.in_tide() else "OBJECTIVE",13,GOLD)
+	ct(Vector2(640,bounds.position.y+39),"THE SERPENT'S DEBT  ·  DAY %d" % Quests.DAYS.get(model.prologue,1) if model.in_prologue() else "WHAT THE SENTINEL KEPT" if model.in_ruin() else "WHAT THE RIVER REMEMBERS" if model.in_tide() else "WHAT THE ROOTS ANSWER" if model.in_roots() else "OBJECTIVE",13,GOLD)
 	ct(Vector2(640,bounds.position.y+66),goal,fit_caption(goal,550,19),TEXT)
 	button(Rect2(bounds.end.x-251,bounds.position.y+18,108,61),"Terminal","terminal")
 	button(Rect2(bounds.end.x-135,bounds.position.y+18,112,61),"Menu","title")
@@ -1829,6 +2100,11 @@ func draw_hub() -> void:
 		ct(Vector2(card.get_center().x,card.position.y+28),item.name,21,GOLD)
 		ct(Vector2(card.get_center().x,card.position.y+53),info,fit_caption(info,wide-24,17),DIM)
 		action_button("interact",kind[0],kind[1],true,true)
+	if in_vault and below=="cave" and model.marks.get("e_quiet",false)==true:
+		var spot=thumb_spots().small
+		Touch.round_button(self,spot[0],spot[1],"small","SWITCH" if vault.steer or vault.away else "SMALL",vault.steer,true,false)
+		if not touch_mode: Touch.key_badge(self,spot[0]-Vector2(0,spot[1]-2),settings.bindings.label("command"))
+		hits.append({"rect":Rect2(),"center":spot[0],"radius":spot[1],"action":"small","enabled":true})
 	if touch_mode:
 		if model.training==0: ct(joy_center()+Vector2(0,stick_radius()+34),"Drag anywhere on this side",17,TEXT)
 	elif model.victories==0:
@@ -1901,7 +2177,7 @@ func draw_facility() -> void:
 		"guide":
 			heading("BRACKENREACH / PERSONAL","Field guide","What the Wilds hold, and how to grow")
 			tx(Vector2(74,162),"CREATURES AND CORES",17,GOLD)
-			var entries=[["thornback",EARTH_DOT,"Thornback","Earth cores. Used for healing now, Earth affinity later."],
+			var entries=[["thornback",EARTH_DOT,"Thornback","Earth cores. Any core heals; save Fire for the lab."],
 				["cinderback",FIRE_DOT,"Cinderback","Fire cores. Returns about 50 seconds after a win."],
 				["sentinel",FIRE_DOT,"Ember Sentinel","Boss, once only. 3 Fire cores. Needs Fire mastery 10."]]
 			for i in range(entries.size()):
@@ -1915,12 +2191,12 @@ func draw_facility() -> void:
 			tx(Vector2(74,434),"RAISING FIRE MASTERY",17,GOLD)
 			text_wrap(Vector2(74,464),"Hit with Ember in a fight you win: +3 per hit in the Wilds, +2 in training. Mastery stops at each cap (20, 40, 60, 80). Raise it at the Research lab for 1, 2, 3, then 4 Fire cores.",704,19,TEXT,27)
 			tx(Vector2(74,566),"IN A FIGHT",17,GOLD)
-			text_wrap(Vector2(74,596),"Tap Guard just before each hit; perfect timing restores stamina. Tap again for each combo hit. Evade heavy attacks. Heal with Earth cores and save Fire: tap the core name to switch.",704,19,TEXT,27)
+			text_wrap(Vector2(74,596),"Tap Guard just before each hit; perfect timing restores stamina. Tap again for each combo hit. Evade heavy attacks. "+("If the ground shakes, raise Stone and guard. Heal with Earth cores; tap the core name to switch." if model.earth else "Heal with Earth cores and save Fire: tap the core name to switch."),704,19,TEXT,27)
 		"inventory":
 			heading("BRACKENREACH / PERSONAL","Satchel","Resources and materials")
 			tx(Vector2(74,171),"Cores",32)
 			var ids=["core_ember","core_water","core_earth","core_legacy","twig","herb"]
-			var uses=["Fire awakening, mastery or emergency healing","Future Water mastery or emergency healing","Future Earth affinity or emergency healing","Calibrate at lab or use for emergency healing","Upgrade sword and armour","Accelerate treatment at the infirmary"]
+			var uses=["Fire awakening, mastery or emergency healing","Emergency healing now, a higher Water cap later","Emergency healing now, a higher Earth cap later","Calibrate at lab or use for emergency healing","Upgrade sword and armour","Accelerate treatment at the infirmary"]
 			for i in range(ids.size()):
 				var y=216+i*73
 				tx(Vector2(74,y),Items.item_name(ids[i]),26)
@@ -1940,6 +2216,8 @@ func draw_facility() -> void:
 			if model.stage>=4: button(Rect2(618,398,170,38),"Watch again","replay_finale")
 			if model.played>=0: tx(Vector2(430,535),"Time played: "+model.play_time(),23)
 			tx(Vector2(74,463),"Water   •   Awakened   %d / %d" % [model.water_mastery,Progress.WATER_CAP] if model.water else "Water: something waits beneath the river" if model.in_tide() else "Water / further affinities: not yet awakened",21,Color("#8fdcf2") if model.water else DIM)
+			if model.earth: tx(Vector2(430,463),"Earth   •   Awakened   %d / %d" % [model.earth_mastery,Progress.EARTH_CAP],21,Color("#d9b27c"))
+			elif model.in_roots(): tx(Vector2(430,463),"Earth: the roots haven't answered yet",19,DIM)
 			tx(Vector2(74,496),"Fire mastery cap: %d" % model.fire_cap,20,GOLD)
 			tx(Vector2(74,535),"Expedition victories: %d" % model.victories,23)
 			tx(Vector2(74,576),"Training victories: %d" % model.training,23)
@@ -1953,7 +2231,7 @@ func draw_stats() -> void:
 	if paired: Rig.snake(self,Vector2(1045,266),.62 if model.fire else .78,1,model.fire,elapsed)
 	else: Rig.hero_front(self,Vector2(1045,284),.44,false,false,0.0,elapsed)
 	ct(Vector2(1045,308),model.display_beast() if paired else "No companion yet",fit_caption(model.display_beast(),335,29) if paired else 23)
-	ct(Vector2(1045,340),"Night watch, first patrol" if not paired else "Rank %s   •   %s" % ["E" if model.fire else "F","Fire + Water" if model.water else "Fire" if model.fire else "Dormant"],19,DIM)
+	ct(Vector2(1045,340),"Night watch, first patrol" if not paired else "Rank %s   •   %s" % ["E" if model.fire else "F","Fire + Water + Earth" if model.earth else "Fire + Water" if model.water else "Fire" if model.fire else "Dormant"],19,DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
 	for i in range(7):
 		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade],["Armour","Tier %d" % model.armour]][i]
@@ -1963,6 +2241,10 @@ func draw_stats() -> void:
 
 ## Two cores circle a small dark snake, fall inward, and are taken in.
 func _awakening_place(dim: float) -> void:
+	if awaken_kind=="earth":
+		Cave.cave_arena(self,bounds,elapsed,world.glow,true)
+		draw_rect(bounds,Color(.04,.03,.02,dim))
+		return
 	if awaken_kind!="water":
 		backdrop(dim)
 		return
@@ -1970,7 +2252,9 @@ func _awakening_place(dim: float) -> void:
 	draw_rect(bounds,Color(.01,.03,.06,dim))
 
 ## Water borrows the same light with red and blue exchanged.
+## Earth keeps its warmth, but turns it to ochre and moss.
 func _hue(c: Color) -> Color:
+	if awaken_kind=="earth": return Color(c.r*.84,lerpf(c.g,c.r,.34)*.86,lerpf(c.b,c.g,.30)*.74,c.a)
 	return Color(c.b,lerpf(c.g,1.0,.18),c.r,c.a) if awaken_kind=="water" else c
 
 func _draw_offering(p: Vector2, u: float) -> void:
@@ -1982,9 +2266,10 @@ func _draw_offering(p: Vector2, u: float) -> void:
 	draw_set_transform(Vector2.ZERO)
 	# It trembles as the fire finds it, and its scales begin to glow.
 	var shiver=Vector2(sin(elapsed*47.0),0)*3.0*heat
-	Rig.snake(self,p+Vector2(0,98)+shiver,1.35,1,awaken_kind=="water",elapsed,1.0+heat,0.0,Color.WHITE.lerp(_hue(Color(3.2,1.7,.9)),heat))
+	Rig.snake(self,p+Vector2(0,98)+shiver,1.35,1,awaken_kind!="ember",elapsed,1.0+heat,0.0,Color.WHITE.lerp(_hue(Color(3.2,1.7,.9)),heat))
 	var far=lerpf(230.0,0.0,ease(clampf((u-.15)/.80,0,1),2.4))
-	for i in range(2):
+	# Earth comes from the one great core that was won together.
+	for i in range(1 if awaken_kind=="earth" else 2):
 		var a=i*PI+u*u*13.0
 		for k in range(9):
 			var tail=a-k*.09*(.4+u)
@@ -1998,8 +2283,8 @@ func _draw_offering(p: Vector2, u: float) -> void:
 		var from=Vector2.from_angle(i*2.4)*(300.0*(1.0-w))
 		draw_circle(p+Vector2(from.x,from.y*.6+20),2.4*w+.5,_hue(Color(1,.70,.32,w*heat)))
 	draw_texture_rect(vignette,bounds,false)
-	ct(Vector2(640,560),"The river comes up to meet %s." % model.display_beast() if awaken_kind=="water" else "The cores open.",27,Color(TEXT,clampf(u*4,0,1)*(1.0-smoothstep(.40,.52,u))))
-	ct(Vector2(640,560),("%s drinks." if awaken_kind=="water" else "%s does not look away.") % model.display_beast(),27,Color(GOLD,smoothstep(.52,.64,u)))
+	ct(Vector2(640,560),"The river comes up to meet %s." % model.display_beast() if awaken_kind=="water" else "The core opens." if awaken_kind=="earth" else "The cores open.",27,Color(TEXT,clampf(u*4,0,1)*(1.0-smoothstep(.40,.52,u))))
+	ct(Vector2(640,560),({"water":"%s drinks.","earth":"%s holds on."}.get(awaken_kind,"%s does not look away.")) % model.display_beast(),27,Color(GOLD,smoothstep(.52,.64,u)))
 	draw_rect(bounds,_hue(Color(1,.90,.70,smoothstep(.90,1.0,u))))
 
 func draw_awakening() -> void:
@@ -2017,11 +2302,14 @@ func draw_awakening() -> void:
 	Woodland.glow(self,world.glow,p,Vector2(560,460),_hue(Color(1,.48,.16,.42)))
 	Rig.snake(self,p+Vector2(0,98),1.35,1,true,elapsed,1.0,.12+.12*sin(elapsed*1.3))
 	ct(Vector2(640,459),"AFFINITY AWAKENED",19,GOLD)
-	ct(Vector2(640,519),"Water" if awaken_kind=="water" else "Fire",57)
-	ct(Vector2(640,561),("Every wound is healed  •  %s learned Tide" if awaken_kind=="water" else "%s can now fight beside you  •  Ember unlocked") % model.display_beast(),23,TEXT)
+	ct(Vector2(640,519),{"water":"Water","earth":"Earth"}.get(awaken_kind,"Fire"),57)
+	ct(Vector2(640,561),{"water":"Every wound is healed  •  %s learned Tide","earth":"Every wound is healed  •  %s learned Stone and Small"}.get(awaken_kind,"%s can now fight beside you  •  Ember unlocked") % model.display_beast(),23,TEXT)
 	button(Rect2(453,620,374,60),"Continue","return",true)
 	var flash=1.0-smoothstep(0.0,.9,awaken_age-AWAKEN_FLASH)
 	if flash>0.0: draw_rect(bounds,_hue(Color(1,.90,.70,flash)))
+
+func in_cave() -> bool:
+	return in_vault and below=="cave" or round_kind in ["Rootbound Thornback","Stoneback","Stone Coil","Hollow Warden"]
 
 func draw_battlefield() -> void:
 	# Stand the fighters above the thumbs.
@@ -2032,18 +2320,21 @@ func draw_battlefield() -> void:
 	BattleArt.frame=Transform2D(0.0,pivot+kick)*Transform2D(Vector2(fight_zoom,0),Vector2(0,fight_zoom),Vector2.ZERO)*Transform2D(0.0,-pivot)
 	draw_set_transform_matrix(BattleArt.frame)
 	# Overscan hides the picture edge while the camera kicks.
-	if in_vault or round_kind in ["Vault Sentry","Stone Watcher","Hollow Thornback"]: Vault.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed,world.glow,in_vault and below=="tide")
+	if in_cave(): Cave.cave_arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed,world.glow,round_kind=="Hollow Warden")
+	elif in_vault or round_kind in ["Vault Sentry","Stone Watcher","Hollow Thornback"]: Vault.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed,world.glow,in_vault and below=="tide")
 	else: Woodland.arena(self,bounds.grow_individual(14,14,14,14+FIGHT_LIFT),elapsed)
 	var p = Vector2(duel.visual_player_x(),548)
 	var e = Vector2(duel.enemy_x,548)
 	var f = duel.direction()
 	BattleArt.warning_ground(self,duel)
 	moon_shadow(p,105)
-	if not is_finale() or result_elapsed<BattleArt.BURST: moon_shadow(e,235 if round_kind in ["Ember Sentinel","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Tide Warden"] else 170)
+	if duel.sunk: pass
+	elif not is_finale() or result_elapsed<BattleArt.BURST: moon_shadow(e,330 if round_kind=="Hollow Warden" else 235 if round_kind in ["Ember Sentinel","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Tide Warden","Rootbound Thornback","Stoneback","Stone Coil"] else 170)
 	BattleArt.beast(self,e,duel,elapsed,result_elapsed if mode=="result" else 0.0)
 	var mouth=BattleArt.companion(self,p,f,duel,elapsed)
 	BattleArt.hero(self,p,duel,elapsed,result_elapsed if mode=="result" else 0.0)
 	BattleArt.shell(self,e,duel,elapsed)
+	BattleArt.stone_skin(self,p,duel,elapsed)
 	BattleArt.fire_stream(self,mouth,duel)
 	BattleArt.tide_wave(self,duel,elapsed)
 	BattleArt.effects(self,duel)
@@ -2058,8 +2349,7 @@ func draw_fight_controls() -> void:
 	action_button("strike","sword","STRIKE",true,free and duel.stamina>=16,duel.attack_cd/.67)
 	action_button("guard","shield","GUARD",false,true)
 	action_button("evade","evade","EVADE",false,duel.stamina>=25 and duel.evade<=0,duel.evade/.38)
-	if duel.companion: action_button("command","ember" if duel.fire else "lock","EMBER" if duel.fire else "LOCKED",false,duel.fire and free and duel.stamina>=22 and duel.spell_cd<=0,duel.spell_cd/3.2)
-	if duel.water: action_button("tide","tide","TIDE",false,free and duel.stamina>=duel.TIDE_COST and duel.tide_cd<=0,duel.tide_cd/duel.TIDE_COOLDOWN)
+	if duel.companion: draw_element_button()
 	if round_kind!="Training":
 		var spot=thumb_spots().heal_core
 		action_button("heal_core","heal","%d left" % (duel.CORE_LIMIT-duel.core_uses),false,duel.can_use_core(selected_core),duel.core_cd/duel.CORE_COOLDOWN)
@@ -2068,6 +2358,55 @@ func draw_fight_controls() -> void:
 	var out=Rect2(safe.position.x+6,112,150 if touch_mode else 190,46)
 	button(out,"Hold: retreat" if touch_mode else "Hold %s: retreat" % settings.bindings.label("retreat"),"retreat")
 	if retreat_held>0.0: Art.bar(self,Rect2(out.position+Vector2(0,50),Vector2(out.size.x,9)),retreat_held/Touch.RETREAT_HOLD,RED)
+
+## How far an element still is from being usable, 0 when it is ready.
+func element_cooldown(id: String) -> float:
+	return {"ember":duel.spell_cd/3.2,"water":duel.tide_cd/duel.TIDE_COOLDOWN,"earth":duel.stone_cd/duel.STONE_COOLDOWN}.get(id,0.0)
+
+## One button for every element: tap uses the ready one, a flick picks another.
+func draw_element_button() -> void:
+	var spot=thumb_spots().element
+	var at:Vector2=spot[0]
+	var scale:float=settings.button_size
+	hits.append({"rect":Rect2(),"center":at,"radius":spot[1],"action":"element","enabled":true})
+	if loadout().is_empty():
+		Touch.round_button(self,at,spot[1],"lock","LOCKED",false,false,false)
+		if not touch_mode: Touch.key_badge(self,at-Vector2(0,spot[1]-2),settings.bindings.label("command"))
+		return
+	var kit:Dictionary=ELEMENTS[ready_element]
+	var held:bool=element_index!=-99
+	var waiting:bool=queued_time>0.0 and queued_action==kit.action
+	Touch.round_button(self,at,spot[1],kit.icon,kit.label,false,combat_ready(kit.action),held or waiting,element_cooldown(ready_element))
+	var list=loadout()
+	# With company on the rim, the button's own key moves out of the way.
+	if not touch_mode: Touch.key_badge(self,at+Vector2(0,(spot[1]+6)*(1.0 if list.size()>1 else -1.0)),settings.bindings.label(kit.action))
+	if list.size()<2: return
+	var way=element_flick() if held else -1
+	var open:bool=held and (element_age>=Touch.PETAL_DELAY or way>=0)
+	if open: draw_circle(at,(Touch.PETAL_REACH+Touch.PETAL_SIZE+8)*scale,Color(.02,.05,.06,.62))
+	if open: Touch.round_button(self,at,spot[1],kit.icon,kit.label,false,combat_ready(kit.action),true,element_cooldown(ready_element))
+	for i in range(list.size()):
+		var id:String=list[i]
+		var usable:bool=combat_ready(ELEMENTS[id].action)
+		if open:
+			var p=Touch.petal(at,i,scale)
+			draw_line(at+Touch.PETALS[i]*spot[1],p,Color(1,.90,.68,.35),3,true)
+			Touch.round_button(self,p,Touch.PETAL_SIZE*scale*(1.16 if i==way else 1.0),ELEMENTS[id].icon,ELEMENTS[id].label,i==way,true,false,element_cooldown(id))
+			continue
+		if id==ready_element: continue
+		# Resting, the others sit on the rim in the direction that picks them.
+		var small=at+Touch.PETALS[i]*(spot[1]+5*scale)
+		var size=15.0*scale
+		# Stone is what a quake asks for, so its place on the rim calls out.
+		var urgent:bool=duel.quaking and id=="earth" and duel.stone_cd<=0
+		if urgent:
+			size*=1.35+.18*sin(elapsed*14.0)
+			draw_circle(small,size+7,Color(1,.72,.34,.40))
+		draw_circle(small,size+2,Color(0,0,0,.55))
+		draw_circle(small,size,Color(.10,.19,.22,.96))
+		draw_arc(small,size,0,TAU,28,Color(1,.90,.68,.85 if usable else .30),1.8,true)
+		Touch.draw_icon(self,ELEMENTS[id].icon,small,size*1.55,Color.WHITE if usable else Color(.6,.64,.66,.55))
+		if not touch_mode: Touch.key_badge(self,small+Touch.PETALS[i]*24,settings.bindings.label(ELEMENTS[id].action))
 
 func draw_hints(hints: Array) -> void:
 	# A single quiet line of keys along the bottom for keyboard players.
@@ -2156,7 +2495,7 @@ func draw_fight() -> void:
 	Art.bar(self,Rect2(28,66,415,19),duel.hp/duel.max_hp,MINT)
 	Art.bar(self,Rect2(28,91,415,8),duel.stamina/100.0,Color("#d2b86d"))
 	if duel.warning>0:
-		Art.bar(self,Rect2(520,178,240,8),duel.warning/duel.warning_total,RED if duel.heavy else GOLD)
+		Art.bar(self,Rect2(520,178,240,8),duel.warning/duel.warning_total,RED if duel.heavy or duel.quaking else GOLD)
 	ct(Vector2(640,37),round_kind.to_upper(),25)
 	ct(Vector2(640,67),"FIELD COMBAT" if round_kind!="Training" else "PRACTICE",15,DIM)
 	tx(Vector2(841,55),"Opponent  %d / %d" % [maxi(0,int(duel.enemy_hp)),int(duel.enemy_max)],22)
@@ -2169,9 +2508,9 @@ func draw_fight() -> void:
 			if i<duel.shell: draw_circle(drop,6.5,Color("#8fdcf2"))
 			draw_arc(drop,9,0,TAU,24,Color("#8fdcf2"),1.8,true)
 		if duel.shell==0: Art.bar(self,Rect2(858+duel.shell_max*28,99,120,9),clampf(duel.shell_timer/duel.SHELL_BREAK,0,1),GOLD)
-	if round_kind in ["Ember Sentinel","Tide Warden"]: draw_line(Vector2(1046,62),Vector2(1046,89),GOLD,3)
+	if round_kind in ["Ember Sentinel","Tide Warden","Hollow Warden"]: draw_line(Vector2(1046,62),Vector2(1046,89),GOLD,3)
 	if duel.notice_time > 0:
-		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy else Color("#6c8173"))
+		panel(Rect2(382,119,516,48),Color(.07,.13,.15,.9),RED if duel.heavy or duel.quaking else Color("#6c8173"))
 		ct(Vector2(640,149),duel.notice,fit_caption(duel.notice,490,20),RED if duel.warning>0 else TEXT)
 	if mode=="fight": draw_fight_controls()
 	if mode == "result":
@@ -2184,5 +2523,5 @@ func draw_fight() -> void:
 		# Loot first, then the training note in its own colour.
 		var lines=result_text.split("\n")
 		text_wrap(Vector2(352,322),lines[0],575,22,TEXT,30)
-		if lines.size()>1: text_wrap(Vector2(352,384),lines[1],575,20,MINT if lines[1].contains("+") else GOLD,28)
+		if lines.size()>1: text_wrap(Vector2(352,384),lines[1],575,18 if lines[1].length()>110 else 20,MINT if lines[1].contains("+") else GOLD,26)
 		button(Rect2(352,464,576,60),"Continue" if in_vault else "Return to Brackenreach","return",true)
