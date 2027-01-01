@@ -37,7 +37,20 @@ const TUNING = {
 	"Stone Coil":{"hp":275.0,"light":.54,"heavy":.82,"gap":.74,"rest":.54,"heavy_rest":.90,"speed":240.0,"damage":22.5,"chain":.42,"lunge":.80,"steady":true,"quake":1.45,
 		"pattern":["light","combo","lunge","quake","light","heavy","combo"]},
 	"Hollow Warden":{"hp":780.0,"light":.57,"heavy":.84,"gap":.80,"rest":.58,"heavy_rest":.92,"speed":215.0,"damage":24.0,"chain":.42,"lunge":.82,"steady":true,"quake":1.45,"sink":1.05,
-		"pattern":["light","heavy","combo","quake"]}
+		"pattern":["light","heavy","combo","quake"]},
+	# The Trial Hall. A `bolt` comes down where the player was standing when it
+	# locked; only moving, evading or grounded stone answers it. A `gather`
+	# fills the whole room, and only Jolt breaks it. Gathers stand at least a
+	# full Jolt cooldown apart; the tests enforce it.
+	"Trial Construct":{"hp":330.0,"light":.58,"heavy":.82,"gap":.80,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.42,"lunge":.68,"steady":true,
+		"pattern":["light","combo","heavy","light","triple","heavy"]},
+	"Steeple Ram":{"hp":520.0,"light":.56,"heavy":.84,"gap":.78,"rest":.58,"heavy_rest":.98,"speed":235.0,"damage":23.5,"chain":.42,"lunge":.80,"steady":true,"bolt":1.15,
+		"pattern":["light","bolt","combo","heavy","bolt","light","lunge","heavy"]},
+	"Wound Construct":{"hp":430.0,"light":.56,"heavy":.82,"gap":.80,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.42,"lunge":.70,"steady":true,"gather":1.70,
+		"pattern":["light","combo","gather","heavy","light","triple","gather","heavy"]},
+	# It counts. One blow, two blows, three blows, and then the room.
+	"The Proctor":{"hp":760.0,"light":.58,"heavy":.84,"gap":.80,"rest":.60,"heavy_rest":.95,"speed":205.0,"damage":24.0,"chain":.44,"lunge":.80,"steady":true,"bolt":1.05,"gather":1.65,"counts":true,
+		"pattern":["light","combo","triple","gather"]}
 }
 # Below half health the Sentinel ignites: faster, and it chains three hits.
 const ENRAGED = {"light":.49,"heavy":.77,"gap":.60,"pattern":["combo","heavy","triple","light","heavy","triple"]}
@@ -45,6 +58,8 @@ const ENRAGED = {"light":.49,"heavy":.77,"gap":.60,"pattern":["combo","heavy","t
 const SURGE = {"light":.50,"heavy":.78,"gap":.62,"pattern":["combo","lunge","heavy","triple","light","heavy"]}
 # Half empty, she stops standing still: she sinks, and comes up underfoot.
 const DEEP = {"light":.51,"heavy":.78,"gap":.62,"pattern":["sink","combo","heavy","quake","light","sink","triple","heavy","combo","quake"]}
+# At half, the Proctor starts again from one, and uses the roof.
+const RECOUNT = {"light":.53,"gap":.66,"pattern":["bolt","combo","bolts","gather"]}
 const TIDE_REACH = 430.0
 const TIDE_COST = 24.0
 const TIDE_COOLDOWN = 4.0
@@ -55,6 +70,17 @@ const STONE_COST = 20.0
 const STONE_COOLDOWN = 5.0
 const STONE_TIME = 1.7
 const STAGGER = 1.9
+# Jolt: small damage and quick hands. It breaks a gather, and cuts short a run
+# of blows that has already begun.
+const JOLT_REACH = 430.0
+const JOLT_COST = 24.0
+const JOLT_COOLDOWN = 5.0
+const BOLT_LOCK = .42
+const BOLT_WIDE = 66.0
+# The partner's kestrel comes down after a perfect guard, and then needs a rest.
+const DIVE_DAMAGE = 15.0
+const DIVE_COOLDOWN = 7.0
+const DIVE_TIME = .55
 # A quake loses strength with distance, but never reaches zero.
 const QUAKE_NEAR = 170.0
 const QUAKE_FAR = 620.0
@@ -127,6 +153,22 @@ var stones: int = 0
 var quaking: bool = false
 # She is under the floor: nothing reaches her until she comes up.
 var sunk: bool = false
+var lightning: bool = false
+var lightning_mastery: int = 0
+var jolt_cd: float = 0.0
+var jolt_cast: float = 0.0
+var jolt_hit: bool = false
+var jolt_target: float = 0.0
+var jolts: int = 0
+# A bolt's marker follows the player, then stops following.
+var bolting: bool = false
+var bolt_x: float = 640.0
+var gathering: bool = false
+# Who is fighting beside the player, apart from their own beast.
+var partner: String = ""
+var dive_cd: float = 0.0
+var dive: float = 0.0
+var dives: int = 0
 var progress
 var core_uses: int = 0
 var core_cd: float = 0.0
@@ -172,7 +214,7 @@ func visual_player_x() -> float:
 
 func advance_result_visuals(delta: float) -> void:
 	advance_visuals(delta)
-	for prop in ["swing","cast","tide_cast","stone_cast","stone","evade","hit_flash","enemy_flash","notice_time","recovering"]:
+	for prop in ["swing","cast","tide_cast","stone_cast","stone","jolt_cast","dive","evade","hit_flash","enemy_flash","notice_time","recovering"]:
 		set(prop,maxf(0.0,get(prop)-delta))
 	player_moving = false
 	enemy_moving = false
@@ -196,6 +238,8 @@ func _init(p, opponent: String) -> void:
 	water_mastery = p.water_mastery
 	earth = p.earth and companion
 	earth_mastery = p.earth_mastery
+	lightning = p.lightning and companion
+	lightning_mastery = p.lightning_mastery
 	if kind=="Tide Warden":
 		shell_max = 2
 		shell = 2
@@ -360,6 +404,51 @@ func call_stone() -> void:
 	notice_time=1.4
 	_effect("stone_up",player_x,0.0,direction())
 
+## Lightning: quick and light. Against a gather it is the whole answer.
+func jolt() -> void:
+	if not lightning:
+		notice="%s has not learned Lightning yet." % beast_name if companion else "You are on your own for now."
+		notice_time=1.6
+		return
+	if jolt_cd>0 or stamina<JOLT_COST or result!=0 or evade>0 or guard: return
+	jolt_cd=JOLT_COOLDOWN
+	stamina-=JOLT_COST
+	jolt_cast=.42
+	jolt_hit=absf(player_x-enemy_x)<=JOLT_REACH and not sunk
+	jolt_target=enemy_x if jolt_hit else clampf(player_x+direction()*JOLT_REACH,85.0,1195.0)
+	notice_time=1.6
+	if not jolt_hit:
+		notice="It is under the floor." if sunk else "Too far for Jolt."
+		return
+	jolts+=1
+	enemy_flash=.24
+	var damage=(13.0+lightning_mastery*.30)*(.4 if shell>0 else 1.0)
+	notice="Jolt!"
+	if slow>0 and shell==0:
+		# Wet things carry it.
+		damage*=1.5
+		notice="Jolt runs through the water!"
+	if gathering:
+		gathering=false
+		warning=0.0
+		chain=0
+		recovering=STAGGER
+		timer=tune.gap
+		_effect("stagger",enemy_x,0.0,direction())
+		notice="Jolt breaks the charge! Strike now!"
+	elif chain>0:
+		chain=0
+		notice="Jolt cuts it short!"
+	enemy_hp-=damage
+	_effect("jolt",enemy_x,damage,direction())
+
+## The kestrel waits for the moment a guard is perfect.
+func _dive() -> void:
+	if partner.is_empty() or dive_cd>0 or sunk: return
+	dive_cd=DIVE_COOLDOWN
+	dive=DIVE_TIME
+	dives+=1
+
 func _surge() -> void:
 	enraged=true
 	tune.merge(SURGE,true)
@@ -387,11 +476,14 @@ func _wind_up(style: String) -> void:
 	sunk = style=="sink"
 	lunging = style=="lunge" or sunk
 	quaking = style=="quake"
+	bolting = style in ["bolt","bolts"]
+	gathering = style=="gather"
+	if bolting: bolt_x = player_x
 	last_leap = lunging
-	chain = {"combo":1,"triple":2}.get(style,0)
-	warning_total = tune[{"heavy":"heavy","lunge":"lunge","quake":"quake","sink":"sink"}.get(style,"light")]
+	chain = {"combo":1,"triple":2,"bolts":2}.get(style,0)
+	warning_total = tune[{"heavy":"heavy","lunge":"lunge","quake":"quake","sink":"sink","bolt":"bolt","bolts":"bolt","gather":"gather"}.get(style,"light")]
 	warning = warning_total
-	notice = ("QUAKE · STONE, THEN GUARD!" if earth else "QUAKE · GET FAR AWAY!") if quaking else "It sinks · guard as it comes up" if sunk else "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
+	notice = ("IT GATHERS · JOLT!" if lightning else "IT GATHERS · STONE, THEN GUARD!") if gathering else "LIGHTNING · MOVE OFF THE MARK!" if bolting else ("QUAKE · STONE, THEN GUARD!" if earth else "QUAKE · GET FAR AWAY!") if quaking else "It sinks · guard as it comes up" if sunk else "HEAVY ATTACK · EVADE!" if heavy else ("It is about to LEAP · guard as it lands" if lunging else ("Combo · keep defending" if chain>0 else "Incoming attack · guard or evade"))
 	notice_time = warning
 	if sunk: _effect("sink",enemy_x,0.0,-direction())
 
@@ -411,6 +503,29 @@ func _go_deep() -> void:
 	_effect("quake",enemy_x,0.0,-direction())
 	notice="The floor gives way beneath her."
 	notice_time=1.8
+
+## The Proctor loses count at half, and begins again from one.
+func _recount() -> void:
+	enraged=true
+	tune.merge(RECOUNT,true)
+	attack_count=0
+	warning=0.0
+	chain=0
+	heavy=false
+	lunging=false
+	bolting=false
+	gathering=false
+	recovering=0.0
+	roar=1.0
+	timer=.35
+	_effect("toll",enemy_x,0.0,-direction())
+	notice="It begins again, from one."
+	notice_time=1.8
+
+## Which number the Proctor is on: 1 to 4, or 0 before the first.
+func count_of() -> int:
+	if not tune.get("counts",false) or attack_count==0: return 0
+	return (attack_count-1)%4+1
 
 func _ignite() -> void:
 	enraged = true
@@ -433,8 +548,8 @@ func _land_strike() -> void:
 		if shell>0: damage*=.25
 		elif recovering>0: damage*=1.65
 		elif roar>0: damage*=.35
-		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Rootbound Thornback","Stoneback","Stone Coil"]: damage*=.62
-		elif kind in ["Ember Sentinel","Hollow Warden"]: damage*=.55
+		elif kind in ["Thornback","Cinderback","Elder Thornback","Vault Sentry","Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Rootbound Thornback","Stoneback","Stone Coil","Trial Construct","Steeple Ram","Wound Construct"]: damage*=.62
+		elif kind in ["Ember Sentinel","Hollow Warden","The Proctor"]: damage*=.55
 		elif warning>0: damage*=.75
 		enemy_hp-=damage
 		_effect("strike",enemy_x,damage,direction())
@@ -471,6 +586,60 @@ func _land_quake() -> void:
 	hp-=damage
 	notice_time=1.6
 
+## It falls on the mark. Steel can't stop it, but stone carries it away.
+func _land_bolt() -> void:
+	warning=0.0
+	enemy_impact=.24
+	impact_heavy=false
+	impact_face=-direction()
+	_effect("bolt",bolt_x,0.0,impact_face)
+	if absf(player_x-bolt_x)<BOLT_WIDE and evade<=0:
+		var damage:float=tune.damage*power*1.25*(1.0-.12*(armour-1))
+		if stone>0 and guard:
+			stones+=1
+			damage=0.0
+			_effect("stone_block",player_x,0.0,direction())
+			notice="Stone carries it into the floor!"
+		else:
+			_effect("hurt",player_x,damage,-direction())
+			hit_flash=.25
+			notice="It can't be guarded. Move off the mark!"
+		hp-=damage
+	else:
+		notice="It strikes where you were."
+	notice_time=1.3
+	if chain>0:
+		chain-=1
+		warning_total=tune.bolt*.66
+		warning=warning_total
+		bolt_x=player_x
+	else:
+		bolting=false
+		recovering=tune.rest
+		timer=tune.gap
+
+## Everything it was holding, all at once, everywhere.
+func _land_gather() -> void:
+	warning=0.0
+	gathering=false
+	enemy_impact=.32
+	impact_heavy=true
+	impact_face=-direction()
+	_effect("discharge",enemy_x,0.0,impact_face)
+	recovering=tune.heavy_rest
+	timer=tune.gap
+	var damage:float=tune.damage*power*1.55*(1.0-.12*(armour-1))
+	if stone>0 and guard:
+		stones+=1
+		damage*=.35
+		_effect("stone_block",player_x,0.0,direction())
+		notice="Stone takes most of it."
+	else: notice="It fills the room! Jolt it before it lets go." if lightning else "It fills the whole room!"
+	_effect("hurt",player_x,damage,-direction())
+	hit_flash=.25
+	hp-=damage
+	notice_time=1.6
+
 func step(delta: float) -> void:
 	if result!=0:return
 	advance_visuals(delta)
@@ -481,8 +650,14 @@ func step(delta: float) -> void:
 		stamina=maxf(0,stamina-delta*7)
 	else:
 		guard_time=0
-	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd","tide_cd","tide_cast","slow","stone","stone_cd","stone_cast"]:
+	for prop in ["attack_cd","spell_cd","evade","swing","cast","hit_flash","enemy_flash","notice_time","recovering","core_cd","tide_cd","tide_cast","slow","stone","stone_cd","stone_cast","jolt_cd","jolt_cast","dive_cd"]:
 		set(prop,maxf(0,get(prop)-delta))
+	if dive>0:
+		dive=maxf(0,dive-delta)
+		if dive<=0 and not sunk:
+			enemy_hp-=DIVE_DAMAGE
+			enemy_flash=.2
+			_effect("dive",enemy_x,DIVE_DAMAGE,direction())
 	if attack_windup>0:
 		attack_windup-=delta
 		if attack_windup<=0:
@@ -499,6 +674,7 @@ func step(delta: float) -> void:
 		return
 	if kind=="Ember Sentinel" and not enraged and enemy_hp<=enemy_max*.5: _ignite()
 	if kind=="Hollow Warden" and not enraged and enemy_hp<=enemy_max*.5: _go_deep()
+	if kind=="The Proctor" and not enraged and enemy_hp<=enemy_max*.5: _recount()
 	if kind=="Tide Warden":
 		if not enraged and enemy_hp<=enemy_max*.5: _surge()
 		elif shell==0:
@@ -520,7 +696,10 @@ func step(delta: float) -> void:
 			var landing=clampf(player_x-direction()*92.0,85.0,1195.0)
 			if absf(player_x-enemy_x)>92.0: enemy_x=move_toward(enemy_x,landing,LUNGE_SPEED*pace)
 			enemy_moving=true
+		if bolting and warning>BOLT_LOCK: bolt_x=player_x
 		if warning<=0 and quaking: _land_quake()
+		elif warning<=0 and bolting: _land_bolt()
+		elif warning<=0 and gathering: _land_gather()
 		elif warning<=0:
 			if sunk:
 				sunk=false
@@ -550,6 +729,7 @@ func step(delta: float) -> void:
 						stamina=minf(100,stamina+12)
 						_effect("perfect_guard",player_x,0.0,direction())
 						notice="Perfect guard!"
+						_dive()
 						if counter:
 							enemy_hp-=14+blade*2
 							_effect("counter",enemy_x,14+blade*2,direction())
@@ -596,7 +776,7 @@ func step(delta: float) -> void:
 			attack_count+=1
 		elif timer<=(-1.5 if last_leap and tune.get("steady",false) else -.45) and dist<430 and recovering<=0 and tune.lunge>0:
 			# Keeping away and casting is safe only for a moment.
-			_wind_up("sink" if enraged and tune.has("sink") else "lunge")
+			_wind_up("sink" if enraged and tune.has("sink") else "bolt" if tune.has("bolt") and last_leap else "lunge")
 
 	enemy_moving=absf(enemy_x-previous_enemy_x)>.05
 	enemy_stride+=absf(enemy_x-previous_enemy_x)/22.0

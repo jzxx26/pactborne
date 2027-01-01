@@ -4,7 +4,7 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 ## Built by tools/build_ui_icons.py: 120px cells with 4px gutters.
 const ICON_SHEET = preload("res://assets/ui/icons.webp")
-const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear","tide","stone","small"]
+const ICONS = ["sword","shield","evade","ember","heal","door","lock","pouch","gear","tide","stone","small","jolt","talk","turn"]
 const STICK_RADIUS = 88.0
 const STICK_DEAD = .14
 const STICK_FULL = .82

@@ -39,6 +39,21 @@ const ROOTS = [
 	{"id":"cave","goal":"Find the guardian serpent in the cave by the Root Stone.","place":"cave"},
 	{"id":"lamp","goal":"Show Orrin the broken lamp.","site":"lab","talk":"lamp"}
 ]
+## Chapter Four, "What the Bell Counts".
+const BELL = [
+	{"id":"term","goal":"A bell is ringing. Ask Ivara why.","site":"mentor","talk":"term"},
+	{"id":"line","goal":"See Orrin before the trial.","site":"lab","talk":"line"},
+	{"id":"yard","goal":"Join the others in the academy yard.","place":"yard","talk":"yard"},
+	{"id":"trial","goal":"Go into the Trial Hall with Tova.","place":"hall"},
+	{"id":"marks","goal":"Hear the results in the yard.","place":"yard","talk":"results"},
+	{"id":"dry","goal":"See whether Orrin is all right.","site":"lab","talk":"dry"}
+]
+const YARD = Vector2(655,452)
+const HALL = Vector2(655,344)
+const BENCH = Vector2(548,612)
+const BELL_NEEDS = {"b_in":[],"b_plates":["b_in"],"b_arch":["b_plates"],"b_trial":["b_arch"],"b_alone":["b_trial"],"b_vane":["b_alone"],"b_goat":["b_vane"],"b_ram":["b_goat"],
+	"b_seen":["b_ram"],"b_awake":["b_seen"],"b_hum":["b_awake"],"b_short":["b_hum"],"b_pell":["b_hum"],"b_wound":["b_pell"],"b_chest":["b_wound"],
+	"b_gate":["b_hum"],"b_faced":["b_gate"],"b_proctor":["b_faced"],"b_pass":["b_proctor"]}
 const CAVE = Vector2(2324,1812)
 const ROOTS_NEEDS = {"e_roots":[],"e_root":["e_roots"],"e_slab":["e_root"],"e_met":["e_slab"],"e_stoneback":["e_met"],"e_awake":["e_stoneback"],"e_quiet":["e_awake"],
 	"e_fetch":["e_quiet"],"e_nook":["e_quiet"],"e_coil":["e_nook"],"e_chest":["e_coil"],"e_stone":["e_quiet"],"e_wedge":["e_stone"],
@@ -61,10 +76,10 @@ const STONES = [
 ]
 const DAYS = {"stones":2,"bloom":2,"brew":2,"heal":3,"hatch":3,"assess":3}
 const DUSK = {"night":.75,"bloom":1.0,"brew":1.0}
-const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent","stranger":"Man in grey","warden":"Hollow Warden"}
+const NAMES = {"ivara":"Master Ivara","maren":"Maren","researcher":"Orrin","mother":"Guardian serpent","stranger":"Man in grey","warden":"Hollow Warden","tova":"Tova","osric":"Osric Tallow","pell":"Pell","proctor":"The Proctor"}
 
 static func find(id:String) -> Dictionary:
-	for step in PROLOGUE+RUIN+TIDE+ROOTS:
+	for step in PROLOGUE+RUIN+TIDE+ROOTS+BELL:
 		if step.id==id: return step
 	return {}
 
@@ -102,6 +117,20 @@ static func cave_goal(marks:Dictionary) -> String:
 	if has.call("e_slab"): return "Find the guardian serpent."
 	if has.call("e_root"): return "Find a way past the fallen slab."
 	return "Clear the way north."
+
+static func hall_goal(marks:Dictionary) -> String:
+	var has=func(key): return marks.get(key,false)==true
+	if has.call("b_proctor"): return "It has stopped."
+	if has.call("b_gate"): return "The north gate is up. Somebody is waiting behind it."
+	if has.call("b_hum"): return "Fill both jars at once, to open the north gate."
+	if has.call("b_seen"): return "Follow the passage back to the middle of the hall."
+	if has.call("b_ram"): return "Wait for Tova."
+	if has.call("b_goat"): return "Deal with the goat."
+	if has.call("b_vane"): return "Cross to the middle, then call to Tova."
+	if has.call("b_alone"): return "Find the way round, in the west."
+	if has.call("b_arch"): return "Pass the test on the trial floor."
+	if has.call("b_plates"): return "The gate is up. Go north."
+	return "Two plates, two people. Ask Tova to stand on one."
 
 ## How far along the lead this spot is, and the point at any distance.
 static func lead_length() -> float:
@@ -179,9 +208,33 @@ static func places(id:String,marks:Dictionary) -> Array[Dictionary]:
 		"cave":
 			var cleared:bool=marks.get("e_roots",false)==true
 			list.append({"id":"q_cave","type":"quest","at":CAVE,"name":"Cave mouth" if cleared else "Curtain of dead roots","desc":"Level ground, and daylight a good way in." if cleared else "Only something small could slip through.","verb":"Go in" if cleared else "Look","icon":"door" if cleared else "ember"})
+		"yard":
+			list.append({"id":"q_yard","type":"quest","at":YARD,"name":"Academy yard","desc":"Ivara has a list." if id=="yard" else "Ivara has a wet list.","verb":"Join","icon":"talk"})
+		"hall":
+			list.append({"id":"q_hall","type":"quest","at":HALL,"name":"Trial Hall","desc":"Two people in. Two people out.","verb":"Go in","icon":"door"})
 		"bloom":
 			list.append({"id":"q_bloom","type":"quest","at":GLADE,"name":"Lanternbloom","desc":"It glows like a held breath.","verb":"Take","icon":"pouch"})
 	return list
+
+## Who can be found around the academy, and when.
+static func academy(step:String,marks:Dictionary,met:bool,over:bool) -> Array[Dictionary]:
+	var list:Array[Dictionary]=[]
+	if not met:
+		list.append({"id":"q_notice","type":"quest","at":Vector2(770,372),"name":"Notice board","desc":"One sheet of paper, a little faded.","verb":"Read","icon":"talk"})
+	if marks.get("b_pass",false)==true and step!="marks":
+		list.append({"id":"q_hall","type":"quest","at":HALL,"name":"Trial Hall","desc":"Quiet, until the end of the year.","verb":"Go in","icon":"door"})
+	if over:
+		list.append({"id":"q_tova","type":"quest","at":BENCH,"name":"Tova","desc":"And Pigeon, who is watching {beast}.","verb":"Talk","icon":"talk"})
+		list.append({"id":"q_osric","type":"quest","at":Vector2(812,470),"name":"Osric Tallow","desc":"He is studying the sky very hard.","verb":"Talk","icon":"talk"})
+		list.append({"id":"q_pell","type":"quest","at":Vector2(510,440),"name":"Pell","desc":"Doorstop is having a walk. It's hard to tell.","verb":"Talk","icon":"talk"})
+	return list
+
+const TOVA_CHATS = 5
+## Her chats go round in order, and each ends where the player can say what
+## they like about the two of them. It never changes anything but her lines.
+static func tova_choice(close:bool) -> Array:
+	if close: return ["choice",[["Stay until the lamps are lit","b_stay","","She leans against your shoulder and says nothing at all. You've been told that never happens."],["\"I think we were better as friends.\"","b_friend","tova","All right. Thank you for saying it, and not just going quiet at me. Same bench tomorrow?"]]]
+	return ["choice",[["\"See you tomorrow, then.\"","b_later","tova","Number four on the list. Bring bread."],["\"I don't come here for the wind.\"","b_love","tova","Oh. I was going to say that. I had a longer one, with more weather in it. Sit down. No, closer. It's a small bench."]]]
 
 # --- The guardian of the glade --------------------------------------------
 # It paces and pauses. Its sight reaches ahead, never behind.
@@ -586,7 +639,240 @@ const TALKS = {
 		["researcher","Water. Fire and water, in one small snake. I'd call that impossible, but I said that last time, and lost my notes."],
 		["researcher","Give me time to work out how you'll breathe down there. And, {player}? Whoever carved that map wanted it to be followed. Let's find out why before we follow it too far."],
 		["day","What the Sentinel Kept","The river has always been there. Tonight it sounds as if it's waiting."]
-	]
+	],
+	"term":[
+		["","Somewhere above the rooftops, a bell is ringing. You have been in Brackenreach all this time, and you have never heard it."],
+		["ivara","There. Now it's on time. I told you it was early."],
+		["you","I thought that bell was broken."],
+		["ivara","It was resting. So was the academy. The long recess ended this morning, and the students are back. You never asked me what the big shuttered hall by the fountain was."],
+		["you","I thought somebody would tell me."],
+		["ivara","I'm telling you. Anyone who walks with a beast and wants work on a road or a wall sits the trial. I take nobody under eighteen. I have enough to carry."],
+		["ivara","Today is only the mock trial. It counts for nothing, so they'll all behave as if it counts for everything. Two people go in. Two people come out. Nobody goes alone."],
+		["ivara","The town thinks the Sentinel fell over. I told them so. It was old, and there had been a lot of rain. I'd like to go on telling them that."],
+		["choice",[["\"It was very old.\"","b_old","ivara","Good. You lie like a fence post, but you lie in the right direction."],["\"Why tell them that?\"","b_why","ivara","Because people leave a small snake alone. They don't leave a big one alone. Ask anything that was ever big."]]],
+		["ivara","On paper, {beast} is still F rank. Look ordinary in there. Both of you."],
+		["beast","I'm very ordinary. I have two heads about it."],
+		["ivara","See Orrin before you go. He has been asking people about lamps, and he has been asking loudly."]
+	],
+	"line":[
+		["researcher","Shut the door, would you? There's a draught. Also, it's a secret."],
+		["researcher","I asked the Compact's office who makes the street lamps. Very politely. A man behind a desk asked me, very politely, how to spell my name."],
+		["you","What did you say?"],
+		["researcher","I spelled it! I panicked! Then I walked home past forty-one lamps. I've never counted them before."],
+		["researcher","But never mind me. Your trial. That hall is older than the academy. They built the school around it, because it already had benches. And there's copper in it. It runs from the bell, down through the roof, and straight into the floor."],
+		["you","You think it's one of the rooms."],
+		["researcher","I think it's the fourth one. I think people have been sitting exams in it for two hundred years."],
+		["beast","I don't want a fourth one today."],
+		["you","Then we won't. We go in, we pass, and we come out."],
+		["researcher","I like that plan. I'd like it even more with somebody listening. There's an old speaking tube from the bell tower to the floor of the hall. I'll be at the top of it, with a flask."],
+		["beast","There's a storm coming. He's going to sit next to a big metal bell."],
+		["researcher","I know there's a storm coming. I've thought about the storm, and the bell, and I've decided to stop thinking about them."]
+	],
+	"yard":[
+		["","The shutters are down. The yard is full of people who already know each other, and the clouds are piling up behind the bell tower."],
+		["ivara","Pairs. I've made them for you, so nobody has to be brave about it."],
+		["osric","That's the one from the night watch. The one with the snake."],
+		["osric","It grew a second head, and the office still wrote F. Two heads, and nothing in either of them."],
+		["","A few people laugh. It's the sort of laugh that looks around first, to see who else is laughing."],
+		["choice",[["\"Did you practise that?\"","b_quip","osric","I don't need to practise. Osric Tallow. It'll be on the board, above yours."],["Say nothing. {beast} yawns, twice","b_yawn","osric","Osric Tallow. You'll want to remember it. It'll be on the board, above yours."]]],
+		["beast","There's lots in them. One of them has a song."],
+		["ivara","Tallow, you're with Pell. You go first, since you're already warm."],
+		["pell","Hello. This is Doorstop. He's a tortoise. I'm sorry about all of that."],
+		["ivara","{player}, you're with Selwick."],
+		["tova","Tova. And this is Pigeon."],
+		["","There's a kestrel on her arm. It is looking at {beast} the way you'd look at a loose bootlace."],
+		["you","Pigeon?"],
+		["tova","He's a kestrel. I was six."],
+		["beast","I like her."],
+		["tova","People say he's too small, and I talk too much. So when she read your name out, I thought: good. Somebody else with something to prove."],
+		["you","I don't have anything to prove."],
+		["tova","Then you can borrow mine. Come on. It's starting to rain."]
+	],
+	"enter_hall":[
+		["","The doors close, and the noise of the yard goes out like a candle. Grey light comes down through a glass roof. Everything is slate and old copper, and all of it smells like a coin."],
+		["tova","No teachers. No lanterns. Just a hall that knows when you've got something right. My cousin cried in here."],
+		["beast","It's humming."],
+		["you","Can you hear that? The humming?"],
+		["tova","That's the rain. I think that's the rain."],
+		["tova","First gate. Two plates, and it only listens when there's somebody on both. Tell me which one you want me on. I'm good at standing."]
+	],
+	"arch":[
+		["","An arch of green copper stands across the way. Pigeon flies through it first. The copper rings, once, as clear as a glass."],
+		["tova","That's the count. It rings once for every power your beast carries. He has Air, so it's one. Everybody gets one."],
+		["","You walk through, with {beast} around your shoulders. For a moment, nothing happens at all."],
+		["","Then it rings. And again. And again. Right over the roof the storm breaks, and the thunder rolls across the top of everything."],
+		["tova","Thunder."],
+		["you","Thunder."],
+		["tova","Three times. In the same note."],
+		["beast","I was trying so hard to be ordinary."],
+		["","Out on the trial floor, something built of timber and stone gets up onto its feet."],
+		["tova","That one's supposed to happen! That's the test! Guard just as it hits you, and Pigeon will do the rest!"]
+	],
+	"alone":[
+		["","Somebody is running. Osric Tallow comes down from the north passage with a silver lynx at his heels. The gate drops shut behind them."],
+		["osric","It's broken. The doors are moving by themselves. Get out of my way."],
+		["you","Where's Pell?"],
+		["osric","Behind me. I told him to keep up."],
+		["","There's nobody behind him. There's only the gate."],
+		["tova","You're supposed to come out with two."],
+		["osric","It's a mock trial. It doesn't count."],
+		["","He goes. The lynx stops under the arch and looks back. Then it goes too."],
+		["tova","So that way's shut. There's another way round on the west side. I've seen the drawing. I didn't like the drawing."]
+	],
+	"vane":[
+		["","The floor ends. It isn't broken. It was built to end. Far below, rain is falling into black water."],
+		["","Two short bridges hang over the drop, on copper wheels. Between them stands a wind vane, in a room with no wind."],
+		["tova","Right. Pigeon? Go and be some weather."],
+		["","The kestrel drops off her arm and beats the vane round. With a long rattle, the near bridge slides out. Somewhere past it, the far one slides in."],
+		["tova","While he keeps it turning, you can get to the middle. When he stops, you can get from the middle to the other side."],
+		["you","And he only does it for you. So you have to stay here."],
+		["tova","So you'd better come back round and get me. Shout when you want him to stop."]
+	],
+	"goat":[
+		["","Somebody lives up here. There's a great heap of straw, and half a bench, and most of a coat."],
+		["tova","It's only the goat! Everybody knows about the goat! It lives on the steeple!"],
+		["","It lifts its head. It's a ram, as big as a hay cart. Its wool is standing on end, and small blue sparks are climbing around its horns."],
+		["you","That is not a goat!"],
+		["beast","She can see us from over there. If I do things, she'll see all of them."],
+		["you","I know. Do them anyway."]
+	],
+	"seen":[
+		["","The ram sits down. It looks surprised, and then thoughtful. It coughs, like an old man in church, and something rolls out across the floor: violet, and white at the edges, and humming."],
+		["","It isn't the ram's own core. It's what you get, perhaps, after two hundred years of licking a lightning rod. The ram turns round in its straw three times, and goes back to sleep."],
+		["","Wheels rattle. Tova comes across both bridges without once looking down."],
+		["tova","That was fire."],
+		["you","Yes."],
+		["tova","Then that was water. Then you were a rock for a bit."],
+		["beast","That was me. All of that was me."],
+		["tova","When he said that thing in the yard, I felt sorry for {beast}. I'd like to take that back, please. All of it."],
+		["choice",[["\"Can you keep it to yourself?\"","b_keep","tova","I've been keeping it since the arch. It was thunder. I was there."],["\"You should know what you're standing next to.\"","b_know","tova","I can see what I'm standing next to. It's about this long, and it's trying to eat my bootlace."]]],
+		["tova","Just one question. Is somebody looking for you, because of it?"],
+		["you","Yes."],
+		["tova","All right. Then I didn't see anything, and I'm still coming with you."]
+	],
+	"doors":[
+		["","A round room, with a pit in the middle. High above it, in the dark, hangs the bell. Copper runs down every wall and across the floor to the edge of the pit, and all of it is trembling."],
+		["","Behind you a gate comes down. The one in front of you already has."],
+		["researcher","Hello? Is this the right end? It's Orrin. I'm very wet."],
+		["you","Orrin! The doors just shut!"],
+		["researcher","Yes, I think I can see why! It's been struck four times, and it hasn't let any of it go. It's all still in the walls."],
+		["tova","Who's Orrin?"],
+		["you","He's in the bell tower."],
+		["tova","Why is he in the bell tower?"],
+		["researcher","I've been asking myself that! Listen. When the walls are full, it'll go to ground, through whatever is standing on the floor. I'd get off the floor, if there were anything else."],
+		["beast","It only wants somewhere to go."],
+		["you","We said not today."],
+		["beast","We said we'd decide together. So I'm asking. Can I?"],
+		["choice",[["\"Only if you want it. Not because we're stuck.\"","b_want","beast","I want it a bit because we're stuck. Mostly because it's been shouting for so long, and nobody ever said \"come in\"."],["\"I'll be right here. I'll talk the whole time.\"","b_talk","beast","Not about rocks, please."]]],
+		["","You set the ram's core down on the edge of the pit. {beast} doesn't wait for it to open."]
+	],
+	"humming":[
+		["","Every light in the room goes out. Then one comes back, and it's {beast}."],
+		["beast","Hello. Hello hello hello. I can hear the bell thinking. I can hear your knees. Why does everybody stop between words?"],
+		["you","{beast}? You're talking very fast."],
+		["beast","No. You're all very slow. It's fine. I'll wait. I'm waiting. I've finished waiting."],
+		["tova","Is {beast} saying something? That tongue's going like a bee."],
+		["you","{beast} says we're slow."],
+		["tova","I've had that from teachers."],
+		["beast","Oh. It's settling down. That's nicer. Hello."],
+		["beast","{mine}"],
+		["researcher","It's gone dark up here! Is that good? Will somebody please tell me if that's good?"],
+		["you","It's good!"],
+		["researcher","Then the gates will want feeding. The copper in the floor goes to two jars, by the north door. Give them a little at a time. They don't hold it for long."],
+		["beast","I can do a little one. Watch."]
+	],
+	"pell":[
+		["","The gate goes up. It doesn't have far to go. There's a tortoise underneath it."],
+		["pell","Oh, good. Hello. Is it finished?"],
+		["you","How long have you been standing there?"],
+		["pell","Since it came down. Doorstop got his shell in the way, so it couldn't shut. I didn't like to leave him holding it by himself."],
+		["tova","Osric told us you were right behind him."],
+		["pell","Did he? Well. I was, for a bit."],
+		["pell","There's another of those big ones back there, in front of a chest. It hasn't moved. I thought, if I were a chest, I'd want to be left alone."]
+	],
+	"count":[
+		["","At the end of the hall there's a high seat for the examiner. What's in it isn't sitting."],
+		["tova","That's only the Proctor. It gives you your slip. My cousin said it just nods!"],
+		["","It has no face. It has a bell, where a face would be. It turns toward {beast}, and the bell rings, though nothing has touched it."],
+		["proctor","One."],
+		["proctor","Two."],
+		["proctor","Three."],
+		["","It waits. You can feel the waiting in your teeth."],
+		["proctor","Four."],
+		["beast","It isn't angry. It was told to do something a long time ago, if somebody came in with too many."],
+		["tova","It's counting out loud! One blow, then two, then three! I don't know what four is!"],
+		["you","I think I do. {beast}, when it starts to hum, be quick."]
+	],
+	"pass":[
+		["","The Proctor stops. It lifts its rod one more time. Then it sets it down, quite gently."],
+		["proctor","Four."],
+		["","The bell tilts, as if it's checking that against something very old."],
+		["proctor","Not nine."],
+		["","It steps aside. All over the hall, gates go up. In the arm of the examiner's seat, a little drawer slides open, and there's a slip of paper in it, already stamped."],
+		["proctor","Pass."],
+		["tova","Not nine? What happens at nine?"],
+		["beast","It would have stopped me. It would have tried. That's what it's for. The exams were just something it did while it was waiting."],
+		["tova","What did {beast} say?"],
+		["you","That we passed."]
+	],
+	"results":[
+		["","You come out under the arch, and it rings. One, for Pigeon. Then four more. There's no thunder this time."],
+		["","It's still raining. Nobody in the yard has gone home. Ivara is holding a wet list, and she talks straight over the last note."],
+		["ivara","Tallow. First out, and out alone. That isn't a pass. That's a walk."],
+		["osric","The hall was broken! You can't mark me on a broken hall!"],
+		["pell","{pell}"],
+		["ivara","Selwick and {player}. Two in, two out. Pass. I'm told the kestrel was magnificent."],
+		["pell","He was. There was a lot of light, and then there was the bird."],
+		["osric","So that's how it's done. You bring a garden snake, and let somebody else's bird do the work."],
+		["choice",[["\"He did most of it.\"","b_modest","tova","He's very shy about it. Look at him. He's furious."],["Say nothing, and scratch Pigeon's head","b_scratch","","Pigeon allows it. He looks at {beast} the whole time, to make sure {beast} is watching."]]],
+		["","The lynx has gone to sit beside Pell. Osric has to click his fingers twice before it gets up."],
+		["ivara","{player}. A word. Selwick is good, and so is her bird. He isn't that good."],
+		["ivara","I'll tell them it was the thunder."]
+	],
+	"dry":[
+		["researcher","I was not struck. I'd like that written down first. I was next to it, and it was struck, four times."],
+		["","He's wearing two blankets and holding a cup in both hands. Tova has followed you in. She is looking at the burnt patch on the ceiling."],
+		["researcher","You're the one who asked why I was in the tower. Come in, sit down. You're part of this now. I'm so sorry. There are biscuits."],
+		["tova","I said I didn't see anything. I never said I'd stop asking."],
+		["you","It counted us. It said \"Four.\" And then it said, \"Not nine.\""],
+		["researcher","Nine. So there are nine. And somebody left a guard, to see that nobody ever brought all nine in through one door."],
+		["researcher","The serpent told you nobody was ever meant to wake them all. I thought that was a warning. It wasn't. It was an order."],
+		["beast","It rang four when we came out. There wasn't any thunder."],
+		["you","{beast} says it rang when we came out. Out loud. In front of everyone."],
+		["researcher","Did anybody say anything?"],
+		["tova","No. They were all laughing at something Osric said."],
+		["tova","Nearly all. There was somebody at the back, with an umbrella. I thought they were counting the rain."],
+		["","Nobody says anything for a moment. {beast} climbs into the biscuit tin."],
+		["beast","I've been fast all day. I'd like to be slow now."],
+		["day","What the Bell Counts","Four rooms are awake. Across the yard, somebody shakes out a wet umbrella, and writes down a number."]
+	],
+	"osric0":[["osric","If this is about the trial, I've asked for it to be marked again. By somebody dry."]],
+	"osric1":[["","His lynx is asleep on Pell's coat. Osric is standing where he can pretend he hasn't noticed."]],
+	"osric2":[["osric","What? I'm only standing here. People can stand."],["beast","He said \"people\". I think he meant us too."]],
+	"pell0":[["pell","Doorstop has a dent in his shell now. He's quite proud of it. He shows everyone. It takes a while."]],
+	"pell1":[["pell","Osric said, \"There you are.\" He said it nearly nicely. I think that was him saying sorry."]],
+	"pell2":[["pell","I'm going to sit it again at the end of the year. There's a stair in there with a chain across it. I'd like to know what it's for."],["beast","I wouldn't."]],
+	"tova0":[
+		["tova","I keep a list of places with good wind. This is number four. The fountain makes its own."],
+		["tova","Pigeon found a ribbon, and he gave it to {beast}. I think it's a peace treaty. Or it might be bait."],
+		["beast","It was a good ribbon. I ate it."]],
+	"tova1":[
+		["tova","Ivara made me polish the arch. I knocked on it, and it rang once. I went round the other side and knocked again. Once."],
+		["tova","I felt a bit small. Then I thought about what it would be like to hear it ring four, and know it was me. And I felt quite all right again."],
+		["beast","It's fine. You get used to it. Tell her."],
+		["you","{beast} says you get used to it."]],
+	"tova2":[
+		["tova","I want a weather post. Up in the high passes, just me and Pigeon and a stove. You tell everyone down below when to bring the washing in."],
+		["you","That's what you want to do? With a pass?"],
+		["tova","People laugh. Then they bring the washing in."]],
+	"tova3":[
+		["tova","Osric and I shared a bench, the first year. He was funny. He was actually funny. Then his family sent him a better coat, and he started living up to it."],
+		["you","Do you miss him?"],
+		["tova","I miss the bench. He always brought the good bread."]],
+	"tova4":[
+		["tova","Are you frightened? About nine?"],
+		["you","A bit."],
+		["tova","Good. I'd worry if you weren't. I'm only saying, if there's a five, and it has wind in it, you know where I sit."]]
 }
 const MEMORIES = {"open":" My son says you held out an empty hand.","wait":" My son says you put down your blade and sat with him."}
 
@@ -598,7 +884,8 @@ const BARKS = {
 	"wilds":["I was born near here. I don't remember it. I was an egg.","That tree looks like a bigger tree.","Something is watching us. It's a squirrel.","I'm not scared. I'm just walking close.","You walk loudly.","Do Thornbacks taste like thorns?"],
 	"vault":["It's quiet here. The good kind and the bad kind.","My head is on that wall. Lots of my heads.","It smells like nobody."],
 	"tide":["Still wet.","The water says hello. It says it very slowly.","I could swim. I just don't want to."],
-	"cave":["It's warm in here. Not fire warm. Ground warm.","He keeps looking back to see if we're coming.","I can hear her. She's being quiet on purpose.","That rock is just a rock. I asked."]
+	"cave":["It's warm in here. Not fire warm. Ground warm.","He keeps looking back to see if we're coming.","I can hear her. She's being quiet on purpose.","That rock is just a rock. I asked."],
+	"hall":["It smells like a coin in here.","The roof is crying. That's what it looks like from underneath.","Pigeon keeps looking at me. I'm too big to be a worm. Mostly.","Something in here is counting. It's very patient about it.","Tova talks even more than I do. And everyone can hear her."]
 }
 ## The same, once Chapter Three is over.
 const BARKS_AFTER = {
@@ -607,9 +894,13 @@ const BARKS_AFTER = {
 	"cave":["I went inside the wall. It's mostly wall.","It's lower than it was. It holds.","She's still here. She's just not busy any more."]
 }
 
+## More for the town, once the trial is over.
+const BARKS_TERM = ["Pigeon brought me a ribbon.","Tova waved. At me, not at you.","I was very fast for a while. Everybody else was so slow. I was a bit lonely.","Doorstop is the oldest person I know. He says hello by blinking.","I asked that bell if it could count to nine. It didn't like the question.","There are forty-one lamps. Orrin told me. Then he told me again."]
+
 static func barks(where:String,marks:Dictionary) -> Array:
 	var list:Array=BARKS[where].duplicate()
-	if marks.get("e_rest",false)!=true: return list
+	if marks.get("b_pass",false)==true and where=="town": list+=BARKS_TERM
+	if marks.get("e_rest",false)!=true or where=="hall": return list
 	return BARKS_AFTER.cave.duplicate() if where=="cave" else list+BARKS_AFTER.get(where,[])
 
 static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array:
@@ -633,7 +924,12 @@ static func talk(id:String,player:String,beast:String,marks:Dictionary) -> Array
 	var held="You kept talking. I followed it."
 	if marks.get("e_today",false)==true: held="You said we didn't have to do it today. I thought about that a lot, in there."
 	elif marks.get("e_asked",false)==true: held="You asked him what quiet was. It isn't empty. It's too full."
-	var words={"came":came,"held":held,"kindness":kindness,"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
+	var mine="You didn't make me. You could have. I was going to do it anyway, but it was nice."
+	if marks.get("b_talk",false)==true: mine="You said you'd talk the whole time. It was four words. They were good ones. I had a lot of time to think about them."
+	elif marks.get("b_want",false)==true: mine="You said only if I wanted it. I did. It's not shouting any more. It was just lonely in there."
+	var pell="I got stuck under a gate. Well, Doorstop did. It's all right. It went up by itself in the end."
+	if marks.get("b_pell",false)==true: pell="He did tell me to keep up. These two came and got me. I had quite a nice time, considering."
+	var words={"mine":mine,"pell":pell,"came":came,"held":held,"kindness":kindness,"hollow":hollow,"husk":husk,"player":player,"beast":beast,"memory":memory,"trust":trust}
 	return _fill(TALKS.get(id,[]),words)
 
 static func _fill(value,words:Dictionary):

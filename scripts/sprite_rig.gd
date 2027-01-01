@@ -9,6 +9,10 @@ const PARTS = preload("res://scripts/rig_atlas.gd").PARTS
 # The Rooted Cave's beasts share the Thornback's outline, so they share its rig.
 const CAVE = preload("res://assets/woodland/cave.webp")
 const CAVE_PARTS = preload("res://scripts/cave_atlas.gd").PARTS
+# The Trial Hall's beasts do too. Their eyes sit a little differently.
+const ACADEMY = preload("res://assets/woodland/academy.webp")
+const ACADEMY_PARTS = preload("res://scripts/academy_atlas.gd").PARTS
+const EYES = {"ram":Vector2(51,133)}
 const DOWN = PI*.5
 
 # --- Hero -----------------------------------------------------------------
@@ -242,10 +246,68 @@ static func beast(c:CanvasItem,name:String,feet:Vector2,scale_size:float,face:fl
 		if w>0.0: q+=paws[_skin_limb[i]]*w
 		points[i]=q+core*_skin_body[i]
 	c.draw_set_transform_matrix(parent*base)
-	var carved=CAVE_PARTS.has(name)
-	_mesh(c,points,CAVE_PARTS[name] if carved else PARTS[name][0],BEAST_COLUMNS,BEAST_ROWS,tint,CAVE if carved else TEX)
+	if ACADEMY_PARTS.has(name): _mesh(c,points,ACADEMY_PARTS[name],BEAST_COLUMNS,BEAST_ROWS,tint,ACADEMY)
+	elif CAVE_PARTS.has(name): _mesh(c,points,CAVE_PARTS[name],BEAST_COLUMNS,BEAST_ROWS,tint,CAVE)
+	else: _mesh(c,points,PARTS[name][0],BEAST_COLUMNS,BEAST_ROWS,tint)
 	c.draw_set_transform_matrix(parent)
-	return base*(head*BEAST_EYE+Vector2(-pose.surge,pose.crouch))
+	return base*(head*EYES.get(name,BEAST_EYE)+Vector2(-pose.surge,pose.crouch))
+
+# --- The kestrel ----------------------------------------------------------
+## `beat` is the wing's turn: 0 folded level, positive raised, and `fold` tucks
+## both wings in for a dive. The source looks right.
+static func kestrel(c:CanvasItem,at:Vector2,scale_size:float,face:float,beat:float,fold:float,tilt:float,tint:Color=Color.WHITE,parent:Transform2D=Transform2D.IDENTITY) -> void:
+	var base=parent*Transform2D(0.0,at)*Transform2D(Vector2(face*scale_size,0),Vector2(0,scale_size),Vector2.ZERO)*Transform2D(tilt,Vector2.ZERO)
+	var body:Rect2=ACADEMY_PARTS.pigeon
+	var wing:Rect2=ACADEMY_PARTS.wing
+	var root=Vector2(-6,-10)
+	for near in [false,true]:
+		if near:
+			c.draw_set_transform_matrix(base)
+			c.draw_texture_rect_region(ACADEMY,Rect2(-body.size*.5,body.size),body,tint)
+		var turn=lerpf(beat,-1.25,fold)
+		var span=Vector2(1,1.0 if turn>-.9 or fold>.5 else .8)
+		c.draw_set_transform_matrix(base*Transform2D(0.0,root+(Vector2.ZERO if near else Vector2(9,-3)))*Transform2D(-turn,Vector2.ZERO)*Transform2D(Vector2(span.x,0),Vector2(0,span.y),Vector2.ZERO)*Transform2D(0.0,-Vector2(84,108)))
+		var shade=tint if near else Color(tint.r*.68,tint.g*.70,tint.b*.76,tint.a)
+		if near or fold<.6: c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,wing.size),wing,shade)
+	c.draw_set_transform_matrix(parent)
+
+## A steady wingbeat: quick down, slower up.
+static func wingbeat(t:float,speed:float=11.0) -> float:
+	return .25+.95*sin(t*speed+.5*sin(t*speed))
+
+# --- The Proctor ----------------------------------------------------------
+const PROCTOR_FEET = Vector2(115,312)
+const PROCTOR_NECK = Vector2(115,22)
+const PROCTOR_SHOULDERS = [Vector2(205,50),Vector2(25,50)]
+
+## `rod` and `off` are arm angles from hanging, forward positive. `point` turns
+## the rod in the hand, and `glide` leans the whole casting, which has no feet.
+static func proctor_pose(t:float) -> Dictionary:
+	return {"rod":.34+.03*sin(t*1.6),"off":-.10-.03*sin(t*1.6),"point":0.0,"lean":.012*sin(t*1.1),"head":.05*sin(t*.9),"rise":2.0*sin(t*1.6),"drop":0.0}
+
+static func proctor(c:CanvasItem,feet:Vector2,scale_size:float,face:float,pose:Dictionary,tint:Color=Color.WHITE,parent:Transform2D=Transform2D.IDENTITY) -> Dictionary:
+	var base=parent*Transform2D(0.0,feet)*Transform2D(Vector2(face*scale_size,0),Vector2(0,scale_size),Vector2.ZERO)*Transform2D(0.0,-PROCTOR_FEET+Vector2(0,pose.drop))*around(PROCTOR_FEET,pose.lean)
+	var arm:Rect2=ACADEMY_PARTS.proctor_arm
+	var rod:Rect2=ACADEMY_PARTS.proctor_rod
+	var body:Rect2=ACADEMY_PARTS.proctor
+	var head:Rect2=ACADEMY_PARTS.proctor_head
+	var far=Color(tint.r*.74,tint.g*.76,tint.b*.82,tint.a)
+	c.draw_set_transform_matrix(base*Transform2D(-pose.off,PROCTOR_SHOULDERS[1])*Transform2D(0.0,-Vector2(30,22)))
+	c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,arm.size),arm,far)
+	c.draw_set_transform_matrix(base)
+	c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,body.size),body,tint)
+	var bell=base*Transform2D(pose.head,PROCTOR_NECK+Vector2(0,pose.rise))*Transform2D(0.0,-Vector2(75,138))
+	c.draw_set_transform_matrix(bell)
+	c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,head.size),head,tint)
+	var held=base*Transform2D(-pose.rod,PROCTOR_SHOULDERS[0])*Transform2D(0.0,-Vector2(30,22))
+	var staff=held*Transform2D(pose.rod+pose.point,Vector2(30,150))*Transform2D(0.0,-Vector2(22,96))
+	c.draw_set_transform_matrix(staff)
+	c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,rod.size),rod,tint)
+	c.draw_set_transform_matrix(held)
+	c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,arm.size),arm,tint)
+	c.draw_set_transform_matrix(parent)
+	var inverse=parent.affine_inverse()
+	return {"eye":inverse*(bell*Vector2(75,64)),"tip":inverse*(staff*Vector2(22,4)),"mouth":inverse*(bell*Vector2(75,130))}
 
 # --- Companion ------------------------------------------------------------
 ## Slithering strip mesh. `strike` (0..1) raises and extends the head.

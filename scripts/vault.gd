@@ -43,6 +43,11 @@ func entry() -> Vector2: return ENTRY
 func title() -> String: return "THE BURIED VAULT"
 func steps_at() -> Vector2: return Vector2(810,1838)
 func dark() -> Color: return DARK
+## Where the floor and walls come from. Places built of something else say so.
+func stone_sheet() -> Texture2D: return TEX
+func stone_part(name: String, _seed: int) -> Rect2: return PARTS[name]
+## Floor that is always there, which is what the room is built from.
+func paved(p: Vector2) -> bool: return floor_at(p)
 ## Extra shade for one floor cell; sunken places override it.
 func cell_tone(_x: int, _y: int) -> Color: return Color.WHITE
 ## Conversation that starts by itself where the player is standing.
@@ -277,12 +282,12 @@ func _make_plan() -> void:
 	var corners = PackedVector2Array()
 	var known = {}
 	var edges = []
-	var src: Rect2 = PARTS.floor
+	var src: Rect2 = stone_part("floor",0)
 	var third = src.size/3.0
 	for x in range(grid().x):
 		for y in range(grid().y):
 			var mid = (Vector2(x,y)+Vector2(.5,.5))*CELL
-			if not floor_at(mid): continue
+			if not paved(mid): continue
 			var n = points.size()
 			for corner in [Vector2.ZERO,Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
 				var at = Vector2(x,y)+corner
@@ -291,10 +296,10 @@ func _make_plan() -> void:
 					corners.append(at*CELL)
 				points.append(at*CELL)
 				owners.append(known[at])
-				uvs.append((src.position+(Vector2(x%3,y%3)+corner)*third)/TEX.get_size())
+				uvs.append((src.position+(Vector2(x%3,y%3)+corner)*third)/stone_sheet().get_size())
 			index.append_array([n,n+1,n+2,n,n+2,n+3])
 			shades.append(cell_tone(x,y))
-			var open = [floor_at(mid-Vector2(0,CELL)),floor_at(mid-Vector2(CELL,0)),floor_at(mid+Vector2(CELL,0)),floor_at(mid+Vector2(0,CELL))]
+			var open = [paved(mid-Vector2(0,CELL)),paved(mid-Vector2(CELL,0)),paved(mid+Vector2(CELL,0)),paved(mid+Vector2(0,CELL))]
 			if false in open: edges.append([mid,Vector2(x,y)*CELL,x%3,open])
 	plan = {"points":points,"uvs":uvs,"index":index,"shades":shades,"owners":owners,"corners":corners,"edges":edges}
 
@@ -309,11 +314,9 @@ func _draw_stone(c: CanvasItem, view: Rect2) -> void:
 	for shade in plan.shades:
 		for k in range(4): colors.append(lit[owners[n+k]]*shade)
 		n += 4
-	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,colors,plan.uvs,PackedInt32Array(),PackedFloat32Array(),TEX.get_rid())
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,colors,plan.uvs,PackedInt32Array(),PackedFloat32Array(),stone_sheet().get_rid())
 
 func _draw_walls(c: CanvasItem, view: Rect2) -> void:
-	var src: Rect2 = PARTS.wall
-	var third = src.size.x/3.0
 	var near_view = view.grow(140)
 	for edge in plan.edges:
 		var mid: Vector2 = edge[0]
@@ -321,7 +324,9 @@ func _draw_walls(c: CanvasItem, view: Rect2) -> void:
 		var top: Vector2 = edge[1]
 		var tone = light(mid)
 		if not edge[3][0]:
-			c.draw_texture_rect_region(TEX,Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*edge[2],0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
+			var src: Rect2 = stone_part("wall",int(top.x/CELL/3.0)*7+int(top.y/CELL))
+			var third = src.size.x/3.0
+			c.draw_texture_rect_region(stone_sheet(),Rect2(top-Vector2(0,104),Vector2(CELL,104)),Rect2(src.position+Vector2(third*edge[2],0),Vector2(third,src.size.y)),tone*Color(.95,.95,1.0))
 			c.draw_rect(Rect2(top,Vector2(CELL,12)),Color(0,0,0,.30))
 		for side in range(1,4):
 			if edge[3][side]: continue
