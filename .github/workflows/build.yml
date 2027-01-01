@@ -4,6 +4,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_run:
+        description: Publish the signed APK of this finished run instead of building
+        default: ''
+      previous_run:
+        description: Run with the last signed APK, to compare signing certificates
+        default: ''
 
 permissions:
   contents: read
@@ -19,6 +26,7 @@ env:
 jobs:
   build:
     name: Test and export all platforms
+    if: ${{ !inputs.publish_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -157,3 +165,45 @@ jobs:
           path: build/android/
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    # Only when started by hand with publish_run; see docs/RELEASE.md.
+    name: Publish signed APK as a preview release
+    if: ${{ inputs.publish_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.publish_run }}
+      PREVIOUS: ${{ inputs.previous_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check and publish
+        run: |
+          set -euo pipefail
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          fetch() {
+            gh run download "$1" --pattern 'pactborne-android-release-*' --dir "$2"
+            find "$2" -name Pactborne.apk
+          }
+          cert() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u; }
+          field() { "$tools/aapt2" dump badging "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p"; }
+          new="$(fetch "$RUN" "$RUNNER_TEMP/new")"
+          old="$(fetch "$PREVIOUS" "$RUNNER_TEMP/old")"
+          for apk in "$old" "$new"; do
+            echo "$(field "$apk" name) $(field "$apk" versionName) code $(field "$apk" versionCode) cert $(cert "$apk")"
+          done
+          test -n "$(cert "$new")"
+          test "$(cert "$new")" = "$(cert "$old")"
+          test "$(field "$new" versionCode)" -gt "$(field "$old" versionCode)"
+          test "$(field "$new" name)" = dev.jzxx.pactborne
+          version="$(field "$new" versionName)"
+          sha="$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)"
+          cp "$new" "Pactborne-$version.apk"
+          sha256sum "Pactborne-$version.apk"
+          gh release create "v$version-preview" "Pactborne-$version.apk" --target "$sha" --prerelease \
+            --title "Pactborne $version preview" --notes-file "docs/releases/$version.md"
+          gh release view "v$version-preview" --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size) \(.url)")'

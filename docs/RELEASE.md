@@ -23,3 +23,6 @@ Android treats the two keys as different publishers, so the debug build must be 
 1. Raise `version/code` and `version/name` in `export_presets.cfg`, and `config/version` in `project.godot` (the smoke test checks that the names match).
 2. Merge to `main` with CI green, install the signed APK on a phone and play it.
 3. Tag the commit `vX.Y.Z`.
+
+## Preview releases
+A chapter can be shared before it joins `main`. Write `docs/releases/<version>.md`, then run the Build Pactborne workflow by hand on the chapter's branch with `publish_run` set to the finished build's run number and `previous_run` set to the run that made the last signed APK. It publishes `v<version>-preview` only if the package, version code and signing certificate would let the APK update the installed game. Releases are public.
