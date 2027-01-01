@@ -121,9 +121,9 @@ static func cave_goal(marks:Dictionary) -> String:
 static func hall_goal(marks:Dictionary) -> String:
 	var has=func(key): return marks.get(key,false)==true
 	if has.call("b_proctor"): return "It has stopped."
-	if has.call("b_gate"): return "The north gate is up. Somebody is waiting behind it."
+	if has.call("b_gate"): return "The north gate is up. Someone is waiting."
 	if has.call("b_hum"): return "Fill both jars at once, to open the north gate."
-	if has.call("b_seen"): return "Follow the passage back to the middle of the hall."
+	if has.call("b_seen"): return "Follow the passage back to the hall."
 	if has.call("b_ram"): return "Wait for Tova."
 	if has.call("b_goat"): return "Deal with the goat."
 	if has.call("b_vane"): return "Cross to the middle, then call to Tova."

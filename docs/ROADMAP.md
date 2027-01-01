@@ -44,6 +44,9 @@ This is a suggested implementation order, not a schedule or promise. Check actua
 - [x] v1.7.0: Hollow Thornback eased after a 30-minute playtest wall. Leaps now mark the landing spot (they had marked the starting spot), and steady opponents never leap twice in a row up close.
 - [x] v1.7.0: Chapter Two, "What the River Remembers": flooded hall with water-level puzzle, Water awakening, companion voice, Tide ability, Tide Warden, first meeting with the man in grey.
 - [x] v1.8.0: Chapter Three, "What the Roots Answer": the Rooted Cave beside the Root Stone, Earth awakening, Small (steering the companion through cracks), Stone and quakes, the Hollow Warden, and one element button in place of Ember and Tide. Older fights are unchanged; new ones were placed beside them with `tests/players.gd`.
+- [x] v1.9.0: Chapter Four, "What the Bell Counts": the academy and its yard, a trial in pairs with Tova and her kestrel, the Trial Hall, Lightning awakening, Jolt and Spark, four new fights. Older fights are unchanged, checked with `tests/players.gd`.
+- [ ] v1.9.0 phone check: bolt marks readable on a small screen, four petals on the element button, rain and floor light frame pacing in the Trial Hall.
+- [ ] Lightning breakthroughs beyond mastery 40, and a renewable source of Lightning cores.
 - [ ] v1.8.0 phone check: the hold and flick on the element button, steering small Vesper, frame pacing in the cave, quake timing.
 - [ ] Earth breakthroughs beyond mastery 40, and Stoneback and Stone Coil as creatures outside the cave.
 - [ ] A screen for choosing four elements, needed with the fifth.

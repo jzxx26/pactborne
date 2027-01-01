@@ -2415,7 +2415,7 @@ func draw_facility() -> void:
 			tx(Vector2(74,434),"RAISING FIRE MASTERY",17,GOLD)
 			text_wrap(Vector2(74,464),"Hit with Ember in a fight you win: +3 per hit in the Wilds, +2 in training. Mastery stops at each cap (20, 40, 60, 80). Raise it at the Research lab for 1, 2, 3, then 4 Fire cores.",704,19,TEXT,27)
 			tx(Vector2(74,566),"IN A FIGHT",17,GOLD)
-			text_wrap(Vector2(74,596),"Tap Guard just before each hit; perfect timing restores stamina. Tap again for each combo hit. Evade heavy attacks. "+("If the ground shakes, raise Stone and guard. "+("If something gathers light, Jolt it. " if model.lightning else "")+"Heal with Earth cores; tap the core name to switch." if model.earth else "Heal with Earth cores and save Fire: tap the core name to switch."),704,19,TEXT,27)
+			text_wrap(Vector2(74,596),"Tap Guard just before each hit; perfect timing restores stamina. "+("" if model.lightning else "Tap again for each combo hit. ")+"Evade heavy attacks. "+("If the ground shakes, raise Stone and guard. "+("If something gathers light, Jolt it. " if model.lightning else "")+"Heal with Earth cores; tap the core name to switch." if model.earth else "Heal with Earth cores and save Fire: tap the core name to switch."),704,19,TEXT,27)
 		"inventory":
 			heading("BRACKENREACH / PERSONAL","Satchel","Resources and materials")
 			tx(Vector2(74,171),"Cores",32)
@@ -2457,7 +2457,8 @@ func draw_stats() -> void:
 	if paired: Rig.snake(self,Vector2(1045,266),.62 if model.fire else .78,1,model.fire,elapsed)
 	else: Rig.hero_front(self,Vector2(1045,284),.44,false,false,0.0,elapsed)
 	ct(Vector2(1045,308),model.display_beast() if paired else "No companion yet",fit_caption(model.display_beast(),335,29) if paired else 23)
-	ct(Vector2(1045,340),"Night watch, first patrol" if not paired else "Rank %s   •   %s" % ["E" if model.fire else "F","Fire + Water + Earth + Lightning" if model.lightning else "Fire + Water + Earth" if model.earth else "Fire + Water" if model.water else "Fire" if model.fire else "Dormant"],19,DIM)
+	var standing:String="Night watch, first patrol" if not paired else "Rank %s   •   %s" % ["E" if model.fire else "F","Fire + Water + Earth + Lightning" if model.lightning else "Fire + Water + Earth" if model.earth else "Fire + Water" if model.water else "Fire" if model.fire else "Dormant"]
+	ct(Vector2(1045,340),standing,fit_caption(standing,340,19),DIM)
 	Art.line(self,Vector2(879,364),Vector2(1212,364),Color("#4c6866"),1)
 	for i in range(7):
 		var row = [["Vitality","%d / %d" % [model.hp,model.max_hp()]],["Cores",str(model.cores)],["Coins",str(model.coins)],["Bond",str(model.bond)],["Fire mastery","%d/100" % model.mastery],["Blade","Tier %d" % model.blade],["Armour","Tier %d" % model.armour]][i]
@@ -2615,7 +2616,7 @@ func draw_element_button() -> void:
 	Touch.round_button(self,at,spot[1],kit.icon,kit.label,false,combat_ready(kit.action),held or waiting,element_cooldown(ready_element))
 	var list=loadout()
 	# With company on the rim, the button's own key moves out of the way.
-	if not touch_mode: Touch.key_badge(self,at+Vector2(0,(spot[1]+6)*(1.0 if list.size()>1 else -1.0)),settings.bindings.label(kit.action))
+	if not touch_mode: Touch.key_badge(self,at+(Vector2(-.74,.74)*(spot[1]+8) if list.size()>3 else Vector2(0,(spot[1]+6)*(1.0 if list.size()>1 else -1.0))),settings.bindings.label(kit.action))
 	if list.size()<2: return
 	if touch_mode and not held and model.marks.get("flicked",false)!=true:
 		# Shown until it has been done once.
@@ -2631,6 +2632,8 @@ func draw_element_button() -> void:
 		var usable:bool=combat_ready(ELEMENTS[id].action)
 		if open:
 			var p=Touch.petal(at,i,scale)
+			# The lowest one stays on the screen, even if it sits a little closer.
+			p.y=minf(p.y,bounds.end.y-Touch.PETAL_SIZE*scale-5.0)
 			draw_line(at+Touch.PETALS[i]*spot[1],p,Color(1,.90,.68,.35),3,true)
 			Touch.round_button(self,p,Touch.PETAL_SIZE*scale*(1.16 if i==way else 1.0),ELEMENTS[id].icon,ELEMENTS[id].label,i==way,true,false,element_cooldown(id))
 			continue

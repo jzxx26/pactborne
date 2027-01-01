@@ -16,3 +16,6 @@ Region coordinates, scale/feet anchoring, and sampling are defined in `scripts/w
 
 ## v1.8.0 cave atlas
 - **cave.webp** is painted entirely by `python3 tools/build_cave.py` (numpy and Pillow, fixed seeds): ground, rock and wall textures, stones, roots, the hill, the guardian around her column, the Hollow Warden, and the lamp. The Rootbound Thornback and Stoneback are repainted from this project's own Thornback. `scripts/cave_atlas.gd` is its generated index. No third-party art was used.
+
+## v1.9.0 academy atlas
+- **academy.webp** is painted entirely by `python3 tools/build_academy.py` (numpy and Pillow, fixed seeds): the academy, its yard, the Trial Hall's stone, copper and glass, the students and their beasts, the Steeple Ram and the Proctor. The academy building and the Wound Construct are repainted from this project's own art. `scripts/academy_atlas.gd` is its generated index. No third-party art was used.

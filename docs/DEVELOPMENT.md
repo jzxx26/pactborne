@@ -20,7 +20,7 @@ If the executable on your machine is `godot4`, substitute it. Smoke tests use a 
 ### CI and distribution
 `.github/workflows/build.yml` runs on main pushes, PRs and manual dispatch. It imports, runs smoke tests, exports Linux x86_64 and Windows x86_64, then Android ARM64 debug APK. Get artifacts at [Actions](https://github.com/jzxx26/pactborne/actions); artifacts expire after 14 days. Extract the ZIP. Linux: `chmod +x Pactborne.x86_64` then launch. Windows: run Pactborne.exe. Android: sideload Pactborne.apk.
 
-Android package `dev.jzxx.pactborne`, current export `1.8.0`, version code 26 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
+Android package `dev.jzxx.pactborne`, current export `1.9.0`, version code 27 at time of writing. Development key is cached; if it is lost, a replacement signature may require uninstalling (which deletes local saves). Keep version code monotonic when shipping new APKs; don't change package or signing identifiers casually. Release signing/store deployment are future tasks. Don't commit local credentials, keystores, builds, editor cache or player saves. Exports already include the Android texture import configuration; do not remove it.
 
 ## Current architecture
 
@@ -110,6 +110,16 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - River volume follows the hero's distance to it. Footsteps use `world.surface()`.
 - Music and Effects are separate buses with sliders in Settings; audio mutes while Android has the app in the background.
 
+### Chapter Four: Lightning (v1.9.0)
+- Story steps are `Quests.BELL`, stored in `progress.bell` (optional save key). Flags use the `b_` prefix; `bell_mark()` enforces `Quests.BELL_NEEDS` and pays rewards once. `Quests.academy(marks)` says whether the building is shut, open or posting results, and the yard, the people in it and the barks all follow that.
+- `scripts/hall.gd` is the Trial Hall and extends `vault.gd`. Copper strips (`spans`) carry the companion's Spark from a post, through switches, to glass jars that open gates. It sets `rests`, so its floor light is worked out every other frame; any other place can do the same.
+- `affinity_mastery.lightning` is Lightning mastery, trained by Jolts that land in won fights, capped at `LIGHTNING_CAP` (40) for now.
+- Combat: `Duel.jolt()` is quick and light. It breaks a `gather` and ends a combo early. New enemy attacks: `bolt` marks the floor, locks, then strikes that spot (walk or roll off it); `bolts` is a run of them; `gather` charges in place and must be broken or outlasted. The Proctor counts aloud from one to four as it strikes, and at half health (`RECOUNT`) starts again from one.
+- Partner: Pigeon dives after a perfect guard, in fights that have a partner. He never appears in older encounters.
+- Four elements fill every petal of the element button. A fifth needs a screen for choosing four before chapter five can ship.
+- Art comes from `tools/build_academy.py`, sounds from `tools/build_storm_audio.py`; both need only numpy and Pillow. Rain is the one looping WAV, and `sound.gd` sets its loop points.
+- `tests/playthrough_bell.gd` plays the chapter from a v1.8.0 journey to the last line. `-- plain` skips every optional part, `-- from=STEP` starts later.
+
 ### Chapter Three: Earth (v1.8.0)
 - Story steps are `Quests.ROOTS`, stored in `progress.roots` (optional save key). Flags use the `e_` prefix; `roots_mark()` enforces `Quests.ROOTS_NEEDS` and pays rewards once.
 - `scripts/cave.gd` extends `vault.gd`, but has no rooms on a grid: `field(p)` is below zero on open ground, and the walls are cut from it once with marching squares. Afterwards only colours change, and those are worked out one frame and applied the next. Change `CHAMBERS`, `WAYS` and `TUNNELS` to change the place. The smoke suite flood-fills it for the player and for small Vesper after every story step.
@@ -118,7 +128,7 @@ Walking follows real movement distance with 12 pose changes/second at full speed
 - Combat: `Duel.call_stone()` covers the player for a moment. Behind a guard it stops a `quake` completely and holds most of a heavy blow. Quakes ignore evading, soften with distance, and must stand at least `STONE_COOLDOWN` apart, which the tests enforce. The Hollow Warden adds `sink` at half health.
 - One element button: `Progress.elements()` in the order learned, `Game.loadout()` takes the first four, `Touch.PETALS` gives each its direction for good. A tap uses the ready element, a flick makes another one ready and spends nothing. Keys still use their own element directly. A fifth element needs a screen for choosing four.
 - The cave and hill come from `tools/build_cave.py`, the new sounds from `tools/build_earth_audio.py`; both need only numpy and Pillow.
-- `tests/fixtures/` holds a journey from v1.7.0 as a save and as a save code. Players keep codes outside the game, so add a pair for each release and never delete one.
+- `tests/fixtures/` holds a journey from v1.7.0 and one from v1.8.0, each as a save and as a save code. Players keep codes outside the game, so add a pair for each release and never delete one.
 - `tests/playthrough.gd` plays the whole chapter through simulated touch, from a v1.7.0 journey to the last line, in about 20 seconds. Run it before a release.
 - `tests/players.gd` plays fights with human reaction times and mistakes, and prints win rates. Use it to place a new fight beside the approved ones: `godot --headless --path . --script tests/players.gd -- fights=80 Warden`.
 

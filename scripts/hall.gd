@@ -65,6 +65,8 @@ var flash: float = 0.0
 var storm: float = 4.0
 var cast: Dictionary = {}
 
+func _init() -> void: rests = true
+
 func grid() -> Vector2i: return Vector2i(32,50)
 func entry() -> Vector2: return START_HALL
 func title() -> String: return "THE TRIAL HALL"

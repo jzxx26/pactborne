@@ -47,6 +47,24 @@ Kindness earns trust, trust makes the pact possible, effort earns power. The pro
 - The lamp he drops carries the same stamp as the town's street lamps. Orrin doesn't know who makes them, and the game names nobody.
 - Open to revision: the names **Rooted Cave**, **Stoneback**, **Stone Coil** and **Hollow Warden**, and all dialogue.
 
+## Chapter Four, implemented in v1.9.0: "What the Bell Counts"
+Decided beforehand: a mock trial in pairs at the academy, a partner with an Air beast, a classmate who mocks, Orrin guiding the awakening, everyone 18 or older, romance as the player's choice. **Everything else below is a pick**, made so the chapter could be built and played. The owners can change any of it.
+
+What happens: the academy opens for its first day of term. Ivara sends the students into the **Trial Hall** in pairs. The player is paired with **Tova Selwick**, whose kestrel is called **Pigeon**. Two rooms down, the trial stops being the one Ivara built. The companion chooses to wake the room, learns Lightning, and faces **the Proctor**. It counts four elements where it was made to expect nine, and lets them pass. In town, the bell has rung four times on its own.
+
+Picks:
+- **Why no classmates before.** The academy was shut for the long recess. Its building stands shuttered north of the fountain until the term begins. The youngest student is eighteen.
+- **Tova Selwick**: fast, curious, clumsy with people and good in a fight. She sees what the companion can do, promises to say nothing, and becomes the third person who knows, with Orrin and Ivara.
+- **Osric Tallow**: the mocking classmate, with a silver lynx. He leaves his own partner, **Pell** (tortoise: **Doorstop**), behind to finish first. His surname is a quiet hint at candles and lamps. Nothing in the chapter says he or his family is the villain.
+- **What people believe.** The town was told the Sentinel fell over. The companion's paper still says F. Only the player hears it speak.
+- **The Trial Hall is the fourth room**, and older than the academy built on top of it. Its arch rings once for each element the companion holds. A thunderstorm covers the sound.
+- **The Proctor** marks exams, and is really this room's guard: "Four. Not nine." "Pass." It is not killed.
+- **The Steeple Ram**, which the students call the goat, gives the strong Lightning core and lives.
+- **Nobody planned to wake a fourth room.** The companion chooses it. Orrin listens from the bell tower through a speaking tube.
+- **After waking**, the companion talks very fast for a while.
+- **Romance** is a choice at the bench by the fountain, open at any time afterwards and reversible. It changes only what Tova says there.
+- **Left open on purpose**: a chained stair "for the end of the year" (the real trial), somebody with an umbrella who counted the bell's four rings, and Orrin having asked the Compact office about the lamps, so that they now have his name.
+
 ## 2. Prologue — The Serpent's Debt (locked narrative, playable implementation planned)
 
 Playable since v1.3.0. The original v0.2 intro told the rescue in four story panels, kept as the short version for replays. Replace the summaries with gameplay in the first major content update, retaining optional illustrations/cinematics as transitions.
@@ -87,9 +105,9 @@ Settled with the owners on 30 December 2026. **Decided** means they said it or a
 | Role | Story function |
 | --- | --- |
 | Master Ivara (decided) | Teaches at the academy and runs the trials. Knows how strong the companion is, and knows when the pair go into the last cave. |
-| The classmate with the Air beast (decided) | Trial partner, then an ally to the end, with her own beast and abilities. Romance is the player's choice at any time and never changes the main story. No name yet. |
-| The mocking classmate (decided) | The family's son and the human villain. His mocking stays within a few short scenes, and he is revealed early, well before Darkness. No name yet. |
-| The family (decided) | Secretly breeds a beast with an Abyss core, and controls the man-made cave of the finale. They supply the town's lamps, which is where chapter three's stamp leads; that chapter's text names nobody. No name yet. |
+| The classmate with the Air beast (decided) | Trial partner, then an ally to the end, with her own beast and abilities. Romance is the player's choice at any time and never changes the main story. Tova Selwick, with the kestrel Pigeon (pick, in chapter four). |
+| The mocking classmate (decided) | The family's son and the human villain. His mocking stays within a few short scenes, and he is revealed early, well before Darkness. Osric Tallow, with a silver lynx (pick, in chapter four, where he is only a rude classmate). |
+| The family (decided) | Secretly breeds a beast with an Abyss core, and controls the man-made cave of the finale. They supply the town's lamps, which is where chapter three's stamp leads; that chapter's text names nobody. Tallow, if Osric's surname stays (pick). |
 | The man in grey (pick) | Works for the family. Empties cores to feed the beast, tells them about the companion, and turns late. |
 | Orrin (decided) | Guides awakenings for many students, the player included, and tells nobody anything about any of them. |
 | Guardian serpent | Ties the rescue to ancient history. Reveals only what she plausibly knows; cannot solve every mystery. |
@@ -99,7 +117,7 @@ Settled with the owners on 30 December 2026. **Decided** means they said it or a
 
 ## 5. The campaign
 
-Ten chapters in an agreed order. The first three are in the game. Everything after them is an outline: each chapter waits until the owners have played and approved the one before it, and they want more new places along the way.
+Ten chapters in an agreed order. The first four are in the game. Everything after them is an outline: each chapter waits until the owners have played and approved the one before it, and they want more new places along the way.
 
 ### The spine (decided)
 - The player studies at an awakening academy. The companion reads as empty and F rank, so classmates look down on them.
@@ -113,7 +131,7 @@ Ten chapters in an agreed order. The first three are in the game. Everything aft
 | 1 | Fire | Brackenreach, the Wilds | Rescue, egg, pact, Fire, the Ember Sentinel. | In the game |
 | 2 | Water | The Drowned Hall | The companion speaks, the Tide Warden, the man in grey. | In the game |
 | 3 | Earth | The Rooted Cave | The guardian serpent, Stone and Small, the Hollow Warden, the stamped lamp. | In the game |
-| 4 | Lightning | The academy in Brackenreach | A mock trial: Ivara sends students into a chamber in pairs, and the player's partner is the classmate with the Air beast. First scenes with the classmate who mocks them. | Outline |
+| 4 | Lightning | The academy in Brackenreach | A mock trial: Ivara sends students into a chamber in pairs, and the player's partner is the classmate with the Air beast. First scenes with the classmate who mocks them. | Built, waiting for the owners to play it |
 | 5 | Air | A new town | Her beast helps the companion learn Air. The mocking classmate is revealed as the family's son at the end (pick). | Outline |
 | 6 | Wood | A new place | More signs of the family. From here the companion can awaken main elements without Orrin (pick). | Outline |
 | 7 | Metal | A new place | More signs of the family. | Outline |
@@ -134,9 +152,9 @@ The order is agreed. The timing of Wood and Air is a pick the owners may move.
 - Do not use Air as a shield around the pair: that moment belongs to another story.
 
 ### To settle when the chapters get there
-- Chapters one to three show Brackenreach with no classmates on screen, so chapter four needs a short, natural way into the academy.
-- The companion talks from chapter two on. Either the town has a reason not to notice, or it stays quiet around others.
-- Names for the classmate with the Air beast, the villain, the family and the new places.
+- Settled by picks in chapter four: why there were no classmates before, why nobody notices the companion talking, and the two classmates' names.
+- Still open: where Air's new town is and what it is called, and whether the family shares Osric's surname.
+- The man in grey is not in chapter four. Who held the umbrella is open; he is the obvious candidate.
 
 ## 6. Writing and narrative implementation
 

@@ -18,6 +18,7 @@ func has(key: String) -> bool:
 ## One errand at a time, in the order someone might find them.
 func hall_errand() -> bool:
 	if OS.is_stdout_verbose(): note("at %s, Tova %s" % [g.hero,g.vault.tova])
+	await wait(.2)
 	if not has("b_plates"):
 		if g.vault.stand!=Hall.PLATES[1]: return await go_use("ask1","hall")
 		await go(Hall.PLATES[0],"hall",16.0)

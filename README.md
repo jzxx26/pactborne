@@ -3,10 +3,13 @@
 An original, offline mobile action RPG in Godot 4. Landscape exploration, a bonded creature, side-view tactical combat, training, healing, and earned elemental mastery.
 
 ## Run
-Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a joystick that forms wherever your left thumb lands, items collected by walking over them, contextual interactions, and action buttons fanned around the right thumb (hold to retreat). On PC the buttons show their keys, and Settings > Controls changes any of them. Defaults: WASD / arrows to move, E to interact, right click (or left click on the scene, or J) to strike, Q for Ember, R for Tide, T for Stone, Space to guard, Shift to evade (hold left/right to choose the direction), F to heal, C to switch core, hold X to retreat, Tab for the terminal, Esc for the menu, F11 for fullscreen. 
+Open `project.godot` in Godot 4.8 (Compatibility renderer), then press F6/F5 or run `godot --path .`. The full-screen landscape game has a joystick that forms wherever your left thumb lands, items collected by walking over them, contextual interactions, and action buttons fanned around the right thumb (hold to retreat). On PC the buttons show their keys, and Settings > Controls changes any of them. Defaults: WASD / arrows to move, E to interact, right click (or left click on the scene, or J) to strike, Q for Ember, R for Tide, T for Stone, G for Jolt, Space to guard, Shift to evade (hold left/right to choose the direction), F to heal, C to switch core, hold X to retreat, Tab for the terminal, Esc for the menu, F11 for fullscreen. 
 
 ## v1.0.0 — Chapter One
 The first release covers Brackenreach, the Wilds and the full Fire path: awakening, mastery to 100 and the Ember Sentinel. It includes sprite-rig animation, a pixel-art river and arched bridge, touch controls that form under your thumbs, an in-game field guide, settings, save backups and save codes, and original synthesized sound and music. The prologue, "The Serpent's Debt", is playable. Other affinities and further regions are planned, not included. Signing and publishing: [docs/RELEASE.md](docs/RELEASE.md).
+
+## v1.9.0 — Chapter Four
+"What the Bell Counts" follows Chapter Three (Earth). Go to Master Ivara once the roots' story is told. It adds the academy, a trial fought beside a classmate and her kestrel, the Lightning awakening, and Jolt, which breaks an enemy's charge before it lands. On a keyboard Jolt is G.
 
 ## v1.8.0 — Chapter Three
 "What the Roots Answer" follows Chapter Two (Water). Go to the infirmary once the river's story is told. It adds the Rooted Cave, the Earth awakening, a small companion you steer yourself, and Stone, which holds what a guard alone can't. One button now holds every element: tap to use the one shown, or hold and flick towards another to change it. On a keyboard each element keeps its own key (Q, R, T).

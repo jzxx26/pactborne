@@ -310,8 +310,18 @@ func _make_plan() -> void:
 			if false in open: edges.append([mid,Vector2(x,y)*CELL,x%3,open])
 	plan = {"points":points,"uvs":uvs,"index":index,"shades":shades,"owners":owners,"corners":corners,"edges":edges}
 
+# A place with many lamps can light its floor on every other frame. The light
+# moves too slowly for anyone to see it, and a phone does half the work.
+var rests: bool = false
+var held: PackedColorArray = PackedColorArray()
+var held_view: Rect2 = Rect2()
+
 func _draw_stone(c: CanvasItem, view: Rect2) -> void:
 	if plan.is_empty(): _make_plan()
+	if rests and held_view.encloses(view):
+		held_view = Rect2()
+		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,held,plan.uvs,PackedInt32Array(),PackedFloat32Array(),stone_sheet().get_rid())
+		return
 	var near_view = view.grow(CELL)
 	var lit = PackedColorArray()
 	for corner in plan.corners: lit.append(light(corner) if near_view.has_point(corner) else Color.BLACK)
@@ -321,6 +331,8 @@ func _draw_stone(c: CanvasItem, view: Rect2) -> void:
 	for shade in plan.shades:
 		for k in range(4): colors.append(lit[owners[n+k]]*shade)
 		n += 4
+	held = colors
+	held_view = view.grow(CELL*.5)
 	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(),plan.index,plan.points,colors,plan.uvs,PackedInt32Array(),PackedFloat32Array(),stone_sheet().get_rid())
 
 func _draw_walls(c: CanvasItem, view: Rect2) -> void:
