@@ -697,7 +697,7 @@ const TALKS = {
 		["tova","First gate. Two plates, and it only listens when there's somebody on both. Tell me which one you want me on. I'm good at standing."]
 	],
 	"arch":[
-		["","An arch of green copper stands across the way. Pigeon flies through it first. The copper rings, once, as clear as a glass."],
+		["","A stone arch stands across the way, with copper set into it and a small bell at the top. Pigeon flies through first. It rings, once, as clear as a glass."],
 		["tova","That's the count. It rings once for every power your beast carries. He has Air, so it's one. Everybody gets one."],
 		["","You walk through, with {beast} around your shoulders. For a moment, nothing happens at all."],
 		["","Then it rings. And again. And again. Right over the roof the storm breaks, and the thunder rolls across the top of everything."],

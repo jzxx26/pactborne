@@ -580,6 +580,17 @@ func test_old_journeys() -> void:
 			same=same and p.count_item("core_ember")==6 and p.count_item("core_water")==3 and p.count_item("herb")==3 and p.looted.has("h1") and p.marks.t_stranger==true and p.tide==Quests.COMPLETE and p.played==9240.0
 			same=same and p.in_roots() and p.roots=="scratch" and not p.earth
 		check(same,"A %s journey keeps everything and begins Chapter Three" % version)
+	# Saved by 1.8.0 itself, at the end of Chapter Three.
+	var file=Progress.new()
+	var fine=file.restore_snapshot(JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/v1.8.0-save.json")))
+	var code=Progress.from_code(FileAccess.get_file_as_string("res://tests/fixtures/v1.8.0-code.txt"))
+	fine=fine and code!=null
+	for p in [file,code]:
+		if p==null: continue
+		fine=fine and p.player_name=="Jason" and p.beast_name=="Vesper" and p.mastery==100 and p.fire_cap==100 and p.water_mastery==38 and p.earth_mastery==13 and p.blade==3 and p.armour==2 and p.coins==261 and p.bond==244 and p.hp==86 and p.injury==0
+		fine=fine and p.count_item("core_earth")==11 and p.count_item("core_ember")==8 and p.count_item("core_water")==3 and p.count_item("herb")==8 and p.count_item("twig")==9 and p.roots==Quests.COMPLETE and p.marks.e_rest==true and p.victories==45
+		fine=fine and p.in_bell() and p.bell=="term" and not p.lightning and p.elements()==["ember","water","earth"]
+	check(fine,"A v1.8.0 journey keeps everything and begins Chapter Four")
 
 func test_stone_combat() -> void:
 	var p=after_tide()
@@ -753,7 +764,7 @@ func test_roots_play(g) -> void:
 	act.call("give");check(g.talk_id=="give","The core goes back");await read_through(g)
 	check(g.model.marks.e_rest==true and g.model.roots=="lamp" and g.mode=="hub" and not g.in_vault,"The roof is held, and everyone is out in the daylight")
 	use(g,World.SITES[1].at);check(g.talk_id=="lamp","Orrin turns the lamp over");await read_through(g)
-	check(not g.model.in_roots() and g.model.story_step()==Quests.COMPLETE,"Chapter Three ends")
+	check(not g.model.in_roots() and g.model.story_step()=="term","Chapter Three ends, and a bell rings")
 	for where in ["town","wilds","cave"]:
 		var lines=Quests.barks(where,g.model.marks)
 		check(lines.size()>=3,"Vesper has something to say in "+where)
@@ -761,6 +772,254 @@ func test_roots_play(g) -> void:
 	for mode in ["terminal","inventory","guide","lab","settings","controls","title"]:
 		g.mode=mode;g.queue_redraw();await process_frame
 	g.mode="hub";g.in_vault=false;g.bark="";g.set_process(true)
+
+# --- Chapter Four ------------------------------------------------------------
+const Hall = preload("res://scripts/hall.gd")
+const HALL_ORDER = ["b_in","b_plates","b_arch","b_trial","b_alone","b_vane","b_goat","b_ram","b_seen","b_awake","b_hum","b_short","b_pell","b_wound","b_chest","b_gate","b_faced","b_proctor","b_pass"]
+
+func hall_with(upto:String,without:Array=[]):
+	var v=Hall.new();v.marks={}
+	for key in HALL_ORDER:
+		if not key in without: v.marks[key]=true
+		if key==upto: break
+	v.refresh()
+	return v
+
+func after_roots():
+	var p=after_tide()
+	p.earth_mastery=8;p.roots=Quests.COMPLETE
+	for key in CAVE_ORDER: p.marks[key]=true
+	return p
+
+func test_bell_rules() -> void:
+	var p=after_tide();p.earth_mastery=1
+	check(not p.in_bell() and not p.bell_mark("b_in") and not p.awaken_lightning(),"The bell waits until the cave's story is told")
+	p=after_roots()
+	check(p.in_bell() and p.story_step()=="term" and not p.complete_bell("line") and not p.bell_mark("b_in"),"The bell opens Chapter Four")
+	check(p.complete_bell("term") and p.complete_bell("line") and p.complete_bell("yard") and p.bell=="trial" and not p.complete_bell("trial"),"The trial comes after the yard")
+	var ordered=true
+	for i in range(HALL_ORDER.size()):
+		var key=HALL_ORDER[i]
+		for later in Quests.BELL_NEEDS:
+			if p.marks.get(later,false)!=true and Quests.BELL_NEEDS[later].any(func(need): return p.marks.get(need,false)!=true): ordered=ordered and not p.bell_mark(later)
+		if key=="b_awake":
+			p.hp=9;p.injury=4
+			ordered=ordered and p.awaken_lightning() and not p.awaken_lightning()
+			check(p.lightning and p.hp==p.max_hp() and p.injury==0 and p.elements()==["ember","water","earth","lightning"],"Lightning awakens once, heals, and takes the last place on the button")
+		elif key=="b_chest":
+			var cores=p.count_item("core_lightning");var purse=p.coins
+			check(p.bell_mark(key) and not p.bell_mark(key) and p.count_item("core_lightning")==cores+2 and p.coins==purse+50,"The examiner's chest pays once")
+		else: ordered=ordered and p.bell_mark(key) and not p.bell_mark(key)
+	check(ordered and Quests.BELL_NEEDS.size()==HALL_ORDER.size(),"Nothing in the hall can be taken out of turn")
+	var copy=Progress.from_code(p.to_code())
+	check(copy.bell=="trial" and copy.lightning_mastery==1 and copy.marks.b_pass==true and copy.earth_mastery==8 and copy.mastery==60,"Lightning and Chapter Four survive saving")
+	check(p.complete_bell("trial") and p.complete_bell("marks") and p.complete_bell("dry") and not p.in_bell() and p.story_step()==Quests.COMPLETE,"The chapter closes in order")
+	copy.restore_snapshot({"version":2,"stage":4,"bell":"nonsense"});check(copy.bell=="term","An unknown step never locks a journey")
+	check("Lightning mastery +6 (7/40)" in p.reward("Thornback",true,80,0,0,0,2) and p.lightning_mastery==7,"Every Jolt that lands trains Lightning")
+	p.lightning_mastery=39;p.reward("Thornback",true,80,0,0,0,9);check(p.lightning_mastery==Progress.LIGHTNING_CAP,"Lightning stops at its first cap")
+	var before=p.cores
+	check("strong Lightning core" in p.reward("Steeple Ram",true,60,0) and "keeps its machines" in p.reward("The Proctor",true,60,0) and p.cores==before,"The ram's core and the academy's machines are never stock")
+	for step in Quests.BELL:
+		check(Quests.TALKS.has(step.get("talk","")) or step.id=="trial","Every step of the chapter has its scene: "+step.id)
+	for id in ["term","line","yard","enter_hall","arch","alone","vane","goat","seen","doors","humming","pell","count","pass","results","dry","tova0","tova1","tova2","tova3","tova4","osric0","osric1","osric2","pell0","pell1","pell2"]:
+		var fine=true
+		for line in Quests.talk(id,"Jason","Vesper",{}):
+			if line[0]=="choice":
+				fine=fine and line[1].size()==2
+				for pick in line[1]: fine=fine and pick.size()==4 and not "{" in pick[0]+pick[3]
+			else: fine=fine and (line[0] in ["","you","beast","day"] or Quests.NAMES.has(line[0])) and not "{" in line[-1] and not "—" in line[-1]
+		check(fine and Quests.talk(id,"Jason","Vesper",{}).size()>0,"Scene %s names everyone and fills every blank" % id)
+	for goal in HALL_ORDER: check(not Quests.hall_goal(hall_with(goal).marks).is_empty(),"There is always something to do after "+goal)
+
+func test_storm_combat() -> void:
+	var p=after_roots()
+	var d=Duel.new(p,"Steeple Ram");d.jolt()
+	check(d.jolts==0 and d.stamina==100,"Jolt does nothing before Lightning awakens")
+	# A bolt: standing still is the only mistake.
+	var bolt=func(move:float,guard:bool,stone:bool,roll:bool=false):
+		var x=Duel.new(p,"Steeple Ram");x.player_x=500;x.enemy_x=640;x._wind_up("bolt")
+		while x.warning>0:
+			if stone and x.warning<.5 and x.stone<=0: x.call_stone()
+			if roll and x.warning<.2 and x.evade<=0: x.dodge()
+			x.guard=guard;x.move_axis(move if x.warning<x.BOLT_LOCK+.14 else 0.0,1.0/60);x.step(1.0/60)
+		return x
+	check(bolt.call(0.0,false,false).hp<100 and bolt.call(0.0,true,false).hp<100,"Standing under a bolt hurts, guard or no guard")
+	check(bolt.call(-1.0,false,false).hp==100,"Walking off the mark is enough")
+	check(bolt.call(0.0,false,false,true).hp==100,"So is a well timed evade")
+	var held=bolt.call(0.0,true,true);check(held.hp==100 and held.stones==1,"And Stone carries it into the floor")
+	p.lightning_mastery=1
+	d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=640;d.jolt()
+	check(d.jolts==1 and d.jolt_cd>0 and d.stamina==76 and d.enemy_hp<d.enemy_max,"Jolt is quick and light")
+	var dry=d.enemy_max-d.enemy_hp;d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=640;d.slow=2.0;d.jolt()
+	check(d.enemy_max-d.enemy_hp>dry*1.4,"Water carries it further")
+	d=Duel.new(p,"Thornback");d.player_x=500;d.enemy_x=590;d._wind_up("combo");d.jolt();check(d.chain==0 and d.warning>0,"It cuts a run of blows short, but not the first")
+	d=Duel.new(p,"Wound Construct");d.player_x=500;d.enemy_x=640;d._wind_up("gather");d.step(.3);d.jolt()
+	check(not d.gathering and d.warning==0 and d.recovering>1.5 and d.hp==d.max_hp,"Jolt breaks a gather and staggers whatever held it")
+	d=Duel.new(p,"Wound Construct");d.player_x=90;d.enemy_x=1100;d._wind_up("gather")
+	while d.warning>0: d.step(1.0/60)
+	check(d.hp<100 and d.hp>40,"An unanswered gather reaches every corner, and never kills a healthy player")
+	# One Jolt must always be back before it is needed again.
+	for kind in ["Wound Construct","The Proctor"]:
+		var x=Duel.new(p,kind);var last=-99.0;var least=99.0;var many=0;var wind=9.0
+		for i in range(60*90):
+			if i==60*30 and kind=="The Proctor": x.enemy_hp=x.enemy_max*.49
+			x.player_x=300;x.hp=99999;x.max_hp=99999
+			if x.warning<=0: x.enemy_x=430
+			var was=x.gathering
+			x.step(1.0/60)
+			if x.gathering and not was:
+				least=minf(least,i/60.0-last);last=i/60.0;many+=1;wind=minf(wind,x.warning_total)
+		check(many>=5 and least>=Duel.JOLT_COOLDOWN and wind>=1.4,"%s never gathers before Jolt is ready again (%.1f s apart)" % [kind,least])
+	var w=Duel.new(p,"The Proctor");w.player_x=400;w.enemy_x=520
+	var counts=[]
+	for i in range(60*20):
+		w.hp=100;w.player_x=400;var b=w.attack_count;w.step(1.0/60)
+		if w.attack_count!=b: counts.append(w.count_of())
+	check(counts.slice(0,8)==[1,2,3,4,1,2,3,4],"The Proctor counts to four, and starts again: "+str(counts.slice(0,8)))
+	w.enemy_hp=w.enemy_max*.5;w.step(.01);check(w.enraged and w.roar>0 and w.count_of()==0 and Duel.TUNING["The Proctor"].pattern[0]=="light","At half it begins again from one, and only in this fight")
+	d=Duel.new(p,"Trial Construct");d.partner="tova";d.player_x=500;d.enemy_x=590;d._wind_up("light");d.warning=.02;d.guard=true;var full=d.enemy_hp;d.step(.03)
+	check(d.dives==1 and d.enemy_hp==full,"A perfect guard calls Pigeon down")
+	for i in range(40): d.step(1.0/60)
+	check(d.enemy_hp==full-Duel.DIVE_DAMAGE and d.dive_cd>0,"He lands once, and then needs a rest")
+	d=Duel.new(p,"Trial Construct");d.player_x=500;d.enemy_x=590;d._wind_up("light");d.warning=.02;d.guard=true;d.step(.03);check(d.dives==0,"Nobody dives for someone who came alone")
+
+func test_trial_hall() -> void:
+	var v=hall_with("b_in");var start=Hall.START_HALL
+	var seen=reach_from(v,start)
+	check(usable_in(v,seen)==["exit","ask0","ask1"] and not near_any(seen,Vector2(930,1900)),"The first gate waits for two people: "+str(usable_in(v,seen)))
+	v.hero_at=Hall.PLATES[0];v.ask(1)
+	for i in range(60*8): if v.step(1.0/60)=="plates": break
+	check(v.pressed(0) and v.pressed(1),"Tova walks to the plate she was asked to stand on")
+	v.hero_at=Vector2(930,2300);check(not v.pressed(0) and v.pressed(1),"And waits there")
+	v=hall_with("b_plates");seen=reach_from(v,start)
+	check(seen.keys().any(func(at): return v.ambush(at)=="arch"),"The arch is in the only way north")
+	v=hall_with("b_arch");check("construct" in usable_in(v,reach_from(v,start)),"The test can be taken again after a loss")
+	v=hall_with("b_alone");seen=reach_from(v,start)
+	check(seen.keys().any(func(at): return v.ambush(at)=="vane") and not near_any(seen,Vector2(930,1290)) and not near_any(seen,Hall.CALL_SPOT),"The north is shut, and the west ends in a drop")
+	check("pell" in usable_in(v,seen) and not "east_post" in usable_in(v,seen),"Pell can be spoken to through the gate, and not freed yet")
+	v=hall_with("b_vane");v.hero_at=Vector2(200,1500);v.tova=Vector2(260,1560)
+	for i in range(90): v.step(1.0/60)
+	seen=reach_from(v,start);check(near_any(seen,Hall.CALL_SPOT) and not near_any(seen,Vector2(210,860)) and "call" in usable_in(v,seen),"While the vane turns, only the near bridge is out")
+	v.hero_at=Hall.CALL_SPOT;v.spin=false
+	for i in range(120): v.step(1.0/60)
+	seen=reach_from(v,Hall.CALL_SPOT);check(near_any(seen,Vector2(210,850)) and not near_any(seen,Hall.VANE_SPOT),"When it stops, only the far one is")
+	check(v.tova.distance_to(Hall.VANE_SPOT)<4,"Tova stays with Pigeon")
+	v.hero_at=Vector2(200,1350);check(not v.can_call(),"Nobody can be dropped off a moving bridge")
+	v=hall_with("b_goat");v.hero_at=Vector2(200,1500);v.spin=false;for i in range(120): v.step(1.0/60)
+	check("ram" in usable_in(v,reach_from(v,Hall.CALL_SPOT)),"The ram can be fought again after a loss")
+	v=hall_with("b_seen");seen=reach_from(v,start)
+	check(near_any(seen,Vector2(210,860)) and seen.keys().any(func(at): return v.ambush(at)=="doors"),"Both bridges stay out, and lead round to the pit")
+	v=hall_with("b_hum");seen=reach_from(v,start);var ids=usable_in(v,seen)
+	check(["post","turn0","turn1","east_post","pell"].all(func(id): return id in ids) and not near_any(seen,Vector2(930,500)),"Spark has somewhere to go: "+str(ids))
+	# The jars, the way a player would: fill, turn, fill.
+	var run=func(seconds:float):
+		var heard=[]
+		for i in range(int(seconds*60)):
+			var event=v.step(1.0/60)
+			if event!="" and not event in ["thunder","gate"]: heard.append(event)
+		return heard
+	v.hero_at=Hall.POST;v.send_spark(v.route());check("jar0" in run.call(1.2) and v.jars[0]>0,"The first switch already points at a jar")
+	v.turn(0);v.send_spark(v.route());check("short" in run.call(1.6),"Turned the other way, it finds the south gate")
+	v.turn(1);v.send_spark(v.route());check("jar1" in run.call(1.6),"The second switch points it at the other jar")
+	v.turn(0);v.send_spark(v.route());run.call(1.2);check(v.jars[0]>0 and v.jars[1]>.45,"There is time to fill both")
+	check("empty" in run.call(Hall.JAR_TIME+.2) and v.jars==[0.0,0.0],"Left alone, they empty again")
+	check(not v.send_spark(v.route()) or not v.send_spark(v.route()),"The post needs a moment between sparks")
+	v=hall_with("b_short");check(near_any(reach_from(v,start),Vector2(930,1290)),"The short way goes straight through")
+	v=hall_with("b_pell");seen=reach_from(v,start);check("wound" in usable_in(v,seen) and not near_any(seen,Hall.CHEST_AT,60),"The Wound Construct stands in front of the chest")
+	v=hall_with("b_wound");check("chest" in usable_in(v,reach_from(v,start)),"The chest can be reached")
+	v=hall_with("b_gate",["b_short","b_pell","b_wound","b_chest"]);check(reach_from(v,start).keys().any(func(at): return v.ambush(at)=="count"),"Everything optional can be left alone")
+	v=hall_with("b_faced");check("proctor" in usable_in(v,reach_from(v,start)),"The Proctor can be faced again after a loss")
+	v=hall_with("b_pass");seen=reach_from(v,start);check("exit" in usable_in(v,seen) and near_any(seen,Hall.PROCTOR+Vector2(0,40)) and near_any(seen,Hall.CHEST_AT,80) and v.ambush(Vector2(930,400))=="","Afterwards the whole hall is open and quiet")
+	# She keeps up, and never walks through a wall to do it.
+	v=hall_with("b_plates");v.hero_at=start;var inside=true
+	for to in [Vector2(930,2300),Vector2(600,2240),Vector2(930,2100),Vector2(930,1900)]:
+		for i in range(400):
+			if v.hero_at.distance_to(to)<6: break
+			v.hero_at=v.hero_at.move_toward(to,4.7);v.step(1.0/60);inside=inside and v.paved(v.tova)
+	for i in range(60): v.step(1.0/60)
+	check(inside and v.tova.distance_to(v.hero_at)<100,"Tova follows without cutting corners")
+
+func test_yard() -> void:
+	var w=World.new()
+	for p in [Quests.YARD,Quests.HALL,Quests.BENCH,Vector2(812,470),Vector2(510,440),Vector2(770,372)]: check(w.free_spot(p)==p,"There is room to stand at "+str(p))
+	check(w.free_spot(World.SPAWN)==World.SPAWN and w.surface(Vector2(655,440))=="stone" and w.surface(Vector2(2050,1150))=="grass","The yard is paved, and the old roads are where they were")
+	var inside=w.free_spot(Vector2(655,260));check(inside!=Vector2(655,260) and w.free_spot(inside)==inside,"Someone saved where the academy stands steps out in front of it")
+	check(Quests.academy("done",{},false,false)[0].id=="q_notice" and Quests.academy("done",{"b_pass":true},true,true).size()==4,"The notice board gives way to the people it was waiting for")
+
+func test_bell_play(g) -> void:
+	g.model=after_roots();g.model.bond=90;g.world=World.new();g.in_vault=false;g.set_process(false)
+	var at=func(id): return World.SITES.filter(func(s): return s.id==id)[0].at
+	g.mode="hub";g.refresh_quest();g.queue_redraw();await process_frame
+	check(g.world.quest.school==false and g.yard_phase()=="","The academy is shut until somebody asks about the bell")
+	use(g,at.call("mentor"));check(g.talk_id=="term","Ivara explains the bell");await read_through(g)
+	use(g,at.call("lab"));check(g.talk_id=="line","Orrin has a plan");await read_through(g)
+	use(g,Quests.YARD);check(g.talk_id=="yard" and g.yard_phase()=="pairs","The pairs are read out");g.queue_redraw();await process_frame;await read_through(g)
+	check(g.model.bell=="trial","Tova and the player are a pair")
+	use(g,Quests.HALL);check(g.in_vault and g.below=="hall" and g.talk_id=="enter_hall","The doors close");await read_through(g)
+	var act=func(id):
+		g.mode="vault"
+		for place in g.vault.places():
+			if place.id==id:
+				g.interact_vault(place)
+				return true
+		return false
+	var walk=func(to):
+		g.mode="vault";g.hero=to;g._process(.01)
+	g.hero=Hall.PLATES[0];act.call("ask1")
+	for i in range(400):
+		if g.model.marks.get("b_plates",false)==true: break
+		g._process(1.0/30)
+	check(g.model.marks.get("b_plates",false)==true,"Both plates open the gate")
+	walk.call(Vector2(930,1815));check(g.talk_id=="arch","The arch counts");await read_through(g)
+	check(g.mode=="fight" and g.round_kind=="Trial Construct" and g.duel.partner=="tova" and g.in_hall() and not g.in_cave(),"The test begins, with Tova in it");g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return")
+	check(g.mode=="hub" and g.model.marks.get("b_trial",false)==false,"Losing it costs no progress")
+	g.model.hp=100;use(g,Quests.HALL);check(g.mode=="vault" and g.talk_id=="","The hall opens straight away the second time")
+	act.call("construct");win(g);walk.call(Vector2(930,1600));check(g.talk_id=="alone","Osric comes out by himself");await read_through(g)
+	walk.call(Vector2(210,1560));check(g.talk_id=="vane","The floor ends");await read_through(g)
+	for i in range(60): g._process(1.0/30)
+	g.hero=Hall.CALL_SPOT;act.call("call");check(not g.vault.spin,"A shout stops the vane")
+	for i in range(60): g._process(1.0/30)
+	walk.call(Vector2(210,850));check(g.talk_id=="goat","It is not a goat");await read_through(g)
+	check(g.round_kind=="Steeple Ram" and g.duel.partner=="" and not g.duel.lightning,"The ram is fought without Tova or Lightning");g.queue_redraw();await process_frame;win(g)
+	walk.call(Vector2(330,720));check(g.talk_id=="seen","Tova saw everything");await read_through(g,1)
+	check(g.model.marks.get("b_know",false)==true,"What the player told her is kept")
+	walk.call(Vector2(760,900));check(g.talk_id=="doors","The doors shut");await read_through(g)
+	check(g.mode=="awakening" and g.awaken_kind=="lightning" and g.model.lightning,"Lightning awakens")
+	for age in [.3,1.6,2.5,2.7,4.0]:
+		g.awaken_age=age;g.queue_redraw();await process_frame
+	g.dispatch("return");check(g.talk_id=="humming","Vesper is very fast for a while");await read_through(g)
+	g.toast_time=0.0;g.bark="";g.bark_time=.01;g.advance_barks(.1);check(not g.bark.is_empty(),"And never went quiet")
+	act.call("east_post");for i in range(60):
+		if g.mode=="talk": break
+		g._process(1.0/30)
+	check(g.talk_id=="pell" and g.model.marks.get("b_pell",false)==true,"A spark lifts the eastern gate");await read_through(g)
+	act.call("wound");check(g.round_kind=="Wound Construct" and g.duel.lightning,"The Wound Construct wakes");g.queue_redraw();await process_frame;win(g);act.call("chest");check(g.model.count_item("core_lightning")==4,"The chest pays")
+	for step in ["post","turn0","post","turn1","post","turn0","post"]:
+		act.call(step)
+		if step=="post": for i in range(54): g._process(1.0/30)
+	check(g.model.marks.get("b_gate",false)==true and g.model.marks.get("b_short",false)==true,"Both jars hold, and the north gate goes up")
+	walk.call(Vector2(930,470));check(g.talk_id=="count","The Proctor counts");await read_through(g)
+	check(g.round_kind=="The Proctor" and g.duel.partner=="tova" and g.duel.lightning,"And begins");g.queue_redraw();await process_frame
+	g.duel.result=-1;g.finish_duel(false);g.result_elapsed=1;g.dispatch("return");check(g.mode=="hub" and g.model.lightning,"Losing to it keeps Lightning")
+	g.model.hp=100;use(g,Quests.HALL);act.call("proctor");win(g)
+	walk.call(Vector2(930,470));check(g.talk_id=="pass","Four, and not nine");await read_through(g)
+	check(g.model.marks.get("b_pass",false)==true and g.model.bell=="dry" and g.mode=="hub" and not g.in_vault,"They come out together, and hear the results")
+	use(g,at.call("lab"));check(g.talk_id=="dry","Orrin was not struck");await read_through(g)
+	check(not g.model.in_bell() and g.model.story_step()==Quests.COMPLETE and "Chapter Four" in g.objective() or g.model.mastery<100,"Chapter Four ends")
+	g.refresh_quest();check(g.yard_phase()=="over","Everyone has found a place to stand")
+	# Tova: her chats go round, and the two of them can change their minds.
+	use(g,Quests.BENCH);check(g.talk_id=="tova0","Tova is on the bench");await read_through(g,0);check(g.model.marks.get("b_close",false)==false and g.model.marks.b_chat==1,"Saying goodnight changes nothing")
+	use(g,Quests.BENCH);await read_through(g,1);check(g.model.marks.b_close==true,"Saying more does")
+	use(g,Quests.BENCH);await read_through(g,0);check(g.model.marks.b_close==true,"It lasts")
+	use(g,Quests.BENCH);await read_through(g,1);check(g.model.marks.b_close==false and not g.model.marks.has("b_love"),"And can be taken back, at no cost")
+	for who in [Vector2(812,470),Vector2(510,440)]:
+		use(g,who);check(g.mode=="talk","Someone in the yard has a word to say");await read_through(g)
+	use(g,Quests.HALL);check(g.in_vault and g.mode=="vault" and g.objective().begins_with("The hall is quiet"),"The hall can be visited again");g.queue_redraw();await process_frame;act.call("stair");act.call("exit");check(g.mode=="hub","And left")
+	for where in ["town","hall"]: check(Quests.barks(where,g.model.marks).size()>=5,"Vesper has something to say in "+where)
+	for mode in ["terminal","inventory","guide","controls","title"]:
+		g.mode=mode;g.queue_redraw();await process_frame
+	g.storm=0.0;g.due=[];g.mode="hub";g.in_vault=false;g.round_kind="";g.bark="";g.set_process(true)
 
 func test_element_button(g) -> void:
 	g.set_process(false);g.model=after_tide();g.model.earth_mastery=1;g.in_vault=false
@@ -789,7 +1048,11 @@ func test_element_button(g) -> void:
 	for pair in [["command","ember"],["tide","water"],["stone","earth"]]:
 		reset.call();_key(g,g.settings.bindings.keys[pair[0]])
 		check(g.ready_element==pair[1],"Its own key still uses "+pair[1])
-	g.model.earth_mastery=0;g.model.water_mastery=0;g.queue_redraw();await process_frame
+	g.model.lightning_mastery=1;g.start_duel("Training");g.queue_redraw();await process_frame;d=g.duel;d.player_x=500;d.enemy_x=640
+	tap.call(spot,spot+Vector2(0,60));check(g.loadout().size()==4 and g.ready_element=="lightning","The fourth element takes the last direction, down")
+	tap.call(spot,spot);check(d.jolts==1,"And a tap sends it")
+	d.jolt_cd=0;d.stamina=100;g.ready_element="ember";_key(g,g.settings.bindings.keys.jolt);check(d.jolts==2 and g.ready_element=="lightning","Its key works too")
+	g.model.lightning_mastery=0;g.model.earth_mastery=0;g.model.water_mastery=0;g.queue_redraw();await process_frame
 	g.start_duel("Training");g.queue_redraw();await process_frame
 	check(g.loadout()==["ember"] and g.ready_element=="ember","With one element it is simply that element's button")
 	g.release_all();g.mode="hub";g.set_process(true)
@@ -800,6 +1063,10 @@ func run_tests() -> void:
 	test_stone_combat()
 	test_rooted_cave()
 	test_hill()
+	test_bell_rules()
+	test_storm_combat()
+	test_trial_hall()
+	test_yard()
 	test_leaps()
 	test_tide_rules()
 	test_tide_combat()
@@ -1041,7 +1308,7 @@ func run_tests() -> void:
 		for layer in layers:
 			close_shadows=close_shadows and layer.rect.has_point(item.at) and layer.rect.end.y-item.at.y<=23
 			subtle_shadows=subtle_shadows and layer.opacity>0 and layer.opacity<=.85
-			foundation_shapes=foundation_shapes and layer.foundation==(item.kind in ["house","ruins","hill"])
+			foundation_shapes=foundation_shapes and layer.foundation==(item.kind in ["house","ruins","hill","academy"])
 		subtle_shadows=subtle_shadows and layers[0].opacity<=.25 and layers[1].opacity>layers[0].opacity
 	check(close_shadows,"Both scenery shadow layers touch the real footprint and stay close to the base")
 	check(foundation_shapes,"Cottages and ruins use rounded foundation masks; natural props use ellipses")
@@ -1161,6 +1428,7 @@ func run_tests() -> void:
 	await test_vault_play(g)
 	await test_tide_play(g)
 	await test_roots_play(g)
+	await test_bell_play(g)
 	await test_element_button(g)
 	g.model=economy
 	g.mode="heal"
@@ -1471,7 +1739,7 @@ func _check_sound(g) -> void:
 	var s=g.sound
 	var loaded=true
 	for name in Sound.EFFECTS: loaded=loaded and s.streams[name]!=null and s.streams[name].get_length()>.03 and s.streams[name].get_length()<6.0
-	for name in Sound.LOOPS: loaded=loaded and s.loops[name].stream!=null and s.loops[name].stream.loop and s.loops[name].stream.get_length()>10.0
+	for name in Sound.LOOPS: loaded=loaded and s.loops[name].stream!=null and (s.loops[name].stream.loop_mode==AudioStreamWAV.LOOP_FORWARD and s.loops[name].stream.get_length()>5.0 if name=="rain" else s.loops[name].stream.loop and s.loops[name].stream.get_length()>10.0)
 	check(loaded,"Every sound loads and every song loops")
 	check(g.world.surface(Vector2(1333,850))=="wood" and g.world.surface(Vector2(1800,850))=="stone" and g.world.surface(Vector2(2050,1150))=="grass","Footsteps know bridge, path and grass")
 	for i in range(30): s.scene("hub",1250.0,.1)

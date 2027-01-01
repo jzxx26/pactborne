@@ -89,6 +89,11 @@ const RIVER_ROCKS = [Vector3(1306,214,15),Vector3(1362,468,18),Vector3(1300,640,
 # The low hill behind the Root Stone, with the Rooted Cave inside it.
 const HILL = Vector2(2324,1786)
 const HILL_BLOCK = Rect2(2168,1606,312,176)
+# The academy, north of the fountain, and the paving in front of it.
+const ACADEMY = Vector2(655,334)
+const ACADEMY_WIDE = 384.0
+const ACADEMY_BLOCK = Rect2(476,196,358,128)
+const YARD = Vector2(655,440)
 const HERO_SCALE = .36
 const TREE_ROWS = 6
 static var TREE_INDICES: PackedInt32Array = PackedInt32Array([0,1,3,0,3,2,2,3,5,2,5,4,4,5,7,4,7,6,6,7,9,6,9,8,8,9,11,8,11,10])
@@ -109,6 +114,25 @@ func _path_alpha(p: Vector2) -> float:
 			cover=maxf(cover,1.0-smoothstep(radius-9.0,radius+11.0,distance))
 	return cover
 
+## The yard is laid after everything is scattered, so nothing else moves.
+func _yard_alpha(p:Vector2) -> float:
+	var edge=sin(p.x*.071+p.y*.043)*5.0+sin(p.y*.11-p.x*.05)*3.0
+	var q=(p-YARD)/Vector2(206.0+edge,112.0+edge)
+	var yard=1.0-smoothstep(.90,1.05,q.length())
+	var walk=p.distance_to(Geometry2D.get_closest_point_to_segment(p,Vector2(655,500),Vector2(655,640)))
+	return maxf(yard,1.0-smoothstep(28.0+edge,46.0+edge,walk))
+
+func _lay_yard() -> void:
+	for x in range(26,57):
+		for y in range(20,42):
+			var cell=Vector2(x,y)*16
+			var cover=PackedFloat32Array()
+			for corner in CELL_CORNERS: cover.append(maxf(_yard_alpha(cell+corner),_path_alpha(cell+corner)))
+			if cover[0]+cover[1]+cover[2]+cover[3]<=.002: continue
+			if not path_cover.has(cell): path_cells.append(cell)
+			path_cover[cell]=cover
+	undergrowth=undergrowth.filter(func(item): return _yard_alpha(item.at)<.1 and not ACADEMY_BLOCK.grow(14).has_point(item.at))
+
 func _river_alpha(p:Vector2) -> Vector2:
 	# Wavy visual shoreline, staying within a few units of the real collision.
 	var left=1260.0+sin(p.y*.009)*9.0+sin(p.y*.045)*3.0+sin(p.y*.13)*2.5
@@ -121,7 +145,7 @@ func _river_alpha(p:Vector2) -> Vector2:
 ## What the ground underfoot sounds like.
 func surface(p:Vector2) -> String:
 	if p.x>1234 and p.x<1432 and p.y>BRIDGE_FAR-8 and p.y<BRIDGE_NEAR+8: return "wood"
-	return "stone" if _path_alpha(p)>.5 else "grass"
+	return "stone" if _path_alpha(p)>.5 or p.x<880 and _yard_alpha(p)>.5 else "grass"
 
 func _init() -> void:
 	var candidates: Dictionary = {}
@@ -181,10 +205,12 @@ func _init() -> void:
 			blockers.append(Rect2(p-Vector2(12,9),Vector2(24,18)))
 
 	_raise_hill()
+	blockers.append(ACADEMY_BLOCK)
 	# Shared depth order fixes overlapping cottages, rocks and trunks.
 	for i in range(trees.size()):
 		furnishings.append({"kind":"tree","at":trees[i],"variant":tree_ids[i]%7})
 	furnishings.append({"kind":"hill","at":HILL})
+	furnishings.append({"kind":"academy","at":ACADEMY})
 	for p in stones:
 		furnishings.append({"kind":"stone","at":p})
 	for site in SITES:
@@ -231,6 +257,7 @@ func _init() -> void:
 				undergrowth.append({"at":p+Vector2(side*14,14),"index":3,"height":decoration_rng.randf_range(13,21)})
 
 	undergrowth=undergrowth.filter(func(item): return not Rect2(HILL.x-185,HILL.y-200,370,210).has_point(item.at))
+	_lay_yard()
 	# Cache grown bounds; art batches remain static for this district.
 	for block in blockers:
 		collision_cache.append(block.grow(12))
@@ -344,6 +371,12 @@ func prop_shadow_layers(item:Dictionary) -> Array[Dictionary]:
 			soft_size=Vector2(392,56)
 			contact_center=p+Vector2(0,-9)
 			contact_size=Vector2(366,34)
+		"academy":
+			foundation=true
+			soft_center=p+Vector2(5,-16)
+			soft_size=Vector2(392,54)
+			contact_center=p+Vector2(0,-15)
+			contact_size=Vector2(352,32)
 		_:
 			return []
 	return [
@@ -559,6 +592,30 @@ func _furnish(c:CanvasItem,item:Dictionary,hero:Vector2) -> void:
 		"reeds": _reeds(c,item)
 		"ruins": Woodland.prop(c,8,p,176,ambient_tint(p))
 		"hill": _hill(c,p,hero)
+		"academy": _academy(c,p,hero)
+
+## Shut for the long recess until the bell rings. Afterwards the windows are lit.
+func _academy(c:CanvasItem,p:Vector2,hero:Vector2) -> void:
+	var tint=ambient_tint(p)*Color(1.04,1.03,1.02)
+	tint.a=.62 if hero.y<p.y-60 and hero.y>p.y-330 and absf(hero.x-p.x)<190 else 1.0
+	QuestArt.piece(c,"hall",p,ACADEMY_WIDE,tint)
+	var k=ACADEMY_WIDE/620.0
+	var spot=func(x:float,y:float) -> Vector2: return p+Vector2((x-310.0)*k,(y-520.0)*k)
+	if quest.get("school",false):
+		for lamp in [spot.call(194,425),spot.call(426,425)]:
+			Woodland.glow(c,glow,lamp,Vector2(74,74),Color(1,.72,.32,(.44+.05*sin(clock*7.0+lamp.x))*tint.a))
+		Woodland.glow(c,glow,spot.call(310,279),Vector2(96,96),Color(1,.84,.46,.34*tint.a))
+		return
+	# Dark windows, and two planks nailed over the door.
+	for x in [194.0,426.0]: c.draw_rect(Rect2(spot.call(x-15,396),Vector2(30,56)*k),Color(.05,.06,.09,.80*tint.a))
+	c.draw_circle(spot.call(310,280),21*k,Color(.06,.07,.10,.66*tint.a))
+	for board in [[262.0,402.0,358.0,372.0],[262.0,440.0,358.0,456.0]]:
+		var a:Vector2=spot.call(board[0],board[1])
+		var b:Vector2=spot.call(board[2],board[3])
+		c.draw_line(a,b,Color(.10,.08,.07,tint.a),11.5,true)
+		c.draw_line(a,b,Color(Color("#9a7a55")*tint,tint.a),8.0,true)
+		c.draw_line(a-Vector2(0,2),b-Vector2(0,2),Color(Color("#b8966c")*tint,tint.a),2.0,true)
+		for q in [a.lerp(b,.06),a.lerp(b,.94)]: c.draw_circle(q,1.5,Color(.15,.14,.15,tint.a))
 
 func _hill(c:CanvasItem,p:Vector2,hero:Vector2) -> void:
 	var tint=ambient_tint(p)*Color(1.02,1.0,.94)

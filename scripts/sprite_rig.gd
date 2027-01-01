@@ -253,8 +253,8 @@ static func beast(c:CanvasItem,name:String,feet:Vector2,scale_size:float,face:fl
 	return base*(head*EYES.get(name,BEAST_EYE)+Vector2(-pose.surge,pose.crouch))
 
 # --- The kestrel ----------------------------------------------------------
-## `beat` is the wing's turn: 0 folded level, positive raised, and `fold` tucks
-## both wings in for a dive. The source looks right.
+## `beat` runs from 1, wings up, to -1, wings down. `fold` lays them along the
+## tail, for perching and for a dive. The source looks right.
 static func kestrel(c:CanvasItem,at:Vector2,scale_size:float,face:float,beat:float,fold:float,tilt:float,tint:Color=Color.WHITE,parent:Transform2D=Transform2D.IDENTITY) -> void:
 	var base=parent*Transform2D(0.0,at)*Transform2D(Vector2(face*scale_size,0),Vector2(0,scale_size),Vector2.ZERO)*Transform2D(tilt,Vector2.ZERO)
 	var body:Rect2=ACADEMY_PARTS.pigeon
@@ -264,16 +264,18 @@ static func kestrel(c:CanvasItem,at:Vector2,scale_size:float,face:float,beat:flo
 		if near:
 			c.draw_set_transform_matrix(base)
 			c.draw_texture_rect_region(ACADEMY,Rect2(-body.size*.5,body.size),body,tint)
-		var turn=lerpf(beat,-1.25,fold)
-		var span=Vector2(1,1.0 if turn>-.9 or fold>.5 else .8)
-		c.draw_set_transform_matrix(base*Transform2D(0.0,root+(Vector2.ZERO if near else Vector2(9,-3)))*Transform2D(-turn,Vector2.ZERO)*Transform2D(Vector2(span.x,0),Vector2(0,span.y),Vector2.ZERO)*Transform2D(0.0,-Vector2(84,108)))
+		# Up is the wing as painted, down is the same wing turned under, and
+		# folded it lies back along the tail.
+		var turn=lerpf(.10*beat,-.98,fold)
+		var span=Vector2(lerpf(1.0,.80,fold),lerpf(clampf(beat,-.85,1.0),.74,fold))
+		c.draw_set_transform_matrix(base*Transform2D(0.0,root+(Vector2.ZERO if near else Vector2(9,-3)))*Transform2D(turn,Vector2.ZERO)*Transform2D(Vector2(span.x,0),Vector2(0,span.y),Vector2.ZERO)*Transform2D(0.0,-Vector2(84,108)))
 		var shade=tint if near else Color(tint.r*.68,tint.g*.70,tint.b*.76,tint.a)
 		if near or fold<.6: c.draw_texture_rect_region(ACADEMY,Rect2(Vector2.ZERO,wing.size),wing,shade)
 	c.draw_set_transform_matrix(parent)
 
 ## A steady wingbeat: quick down, slower up.
 static func wingbeat(t:float,speed:float=11.0) -> float:
-	return .25+.95*sin(t*speed+.5*sin(t*speed))
+	return .10+.90*sin(t*speed+.5*sin(t*speed))
 
 # --- The Proctor ----------------------------------------------------------
 const PROCTOR_FEET = Vector2(115,312)

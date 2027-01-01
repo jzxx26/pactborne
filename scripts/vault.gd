@@ -240,6 +240,12 @@ static func thorn_wall(c: CanvasItem, glow: Texture2D, feet: Vector2, width: flo
 		var u = fposmod(t*.9+i*.618,1.0)
 		c.draw_circle(feet+Vector2(sin(i*4.1+t)*width*.5,-u*150),2.2*(1.0-u)+.5,Color(1,.65,.28,(1.0-u)*sin(clampf(age/1.6,0,1)*PI)))
 
+func shadow_size(item: Dictionary) -> float:
+	return {"brazier":58.0,"pillar":76.0,"sentry":130.0,"watcher":110.0,"hollow":100.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"wheel":56.0,"seal":60.0,"warden":180.0,"person":54.0}.get(item.kind,0.0)
+
+## Whatever hangs between the room and the player.
+func _draw_over(_c: CanvasItem, _view: Rect2, _t: float, _glow: Texture2D) -> void: pass
+
 func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, actors: Dictionary, glow: Texture2D, shade: Texture2D) -> void:
 	c.draw_rect(bounds,Color("#06070b"))
 	origin = bounds.position-cam
@@ -257,13 +263,14 @@ func draw(c: CanvasItem, cam: Vector2, hero: Vector2, t: float, bounds: Rect2, a
 	Woodland.glow(c,glow,out+Vector2(0,12),Vector2(300,150),Color(.62,.76,.90,.26))
 	var layers = _layers(hero,actors)
 	for item in layers:
-		var wide: float = {"brazier":58.0,"pillar":76.0,"sentry":130.0,"watcher":110.0,"hollow":100.0,"hero":50.0,"companion":34.0,"basin":130.0,"chest":82.0,"camp":0.0,"thorns":0.0,"door":0.0,"wheel":56.0,"seal":60.0,"warden":180.0,"person":54.0}.get(item.kind,0.0)
+		var wide = shadow_size(item)
 		if wide>0.0: Woodland.shadow(c,shade,item.at+Vector2(2,1),Vector2(wide,wide*.36),.85)
 	if not actors.focus.is_empty():
 		c.draw_set_transform_matrix(Transform2D(Vector2(1,0),Vector2(0,.42),origin+actors.focus.at))
 		c.draw_arc(Vector2.ZERO,24+3*sin(t*4.5),0,TAU,40,Color(1,.88,.63,.75),3,true)
 		c.draw_set_transform(origin)
 	for item in layers: _draw_item(c,item,actors,t,glow)
+	_draw_over(c,view,t,glow)
 	for i in range(26):
 		var p = view.position+Vector2(fposmod(i*197.0+t*9.0-view.position.x,view.size.x),fposmod(i*131.0-t*6.0-view.position.y,view.size.y))
 		if floor_at(p): c.draw_circle(p,1.2,Color(light(p),.40))

@@ -8,6 +8,9 @@ const PEOPLE = preload("res://assets/woodland/people.webp")
 const Vault = preload("res://scripts/vault.gd")
 const CELL = Vector2(160,264)
 const FEET = Vector2(80,254)
+const ACADEMY = preload("res://assets/woodland/academy.webp")
+const SCHOOL = preload("res://scripts/academy_atlas.gd").PARTS
+const STUDENTS = ["tova","osric","pell","extra0","extra1"]
 const INDEX = {"maren":0,"ivara":1,"researcher":2,"stranger":3}
 const STANDS = {"mentor":"ivara","heal":"maren","lab":"researcher"}
 const WOUNDED = Color(1.25,1.45,1.35)
@@ -22,11 +25,26 @@ static func person(c:CanvasItem,who:String,feet:Vector2,scale_size:float,t:float
 	var size=CELL*Vector2(scale_size,scale_size*breath)
 	c.draw_texture_rect_region(PEOPLE,Rect2(feet-FEET*Vector2(scale_size,scale_size*breath),size),Rect2(Vector2(CELL.x*INDEX[who],0),CELL),tint)
 
+## Someone from the academy. `stride` counts steps, and 0 is standing still.
+static func student(c:CanvasItem,who:String,feet:Vector2,scale_size:float,t:float,tint:Color=Color.WHITE,stride:float=0.0,parent:Transform2D=Transform2D.IDENTITY) -> void:
+	var breath=1.0+.010*sin(t*1.9+who.length()*2.0)
+	var hop=absf(sin(stride)) if stride!=0.0 else 0.0
+	c.draw_set_transform_matrix(parent*Transform2D(.045*sin(stride) if stride!=0.0 else 0.0,feet-Vector2(0,hop*4.5)))
+	var size=CELL*Vector2(scale_size,scale_size*breath)
+	c.draw_texture_rect_region(ACADEMY,Rect2(-FEET*Vector2(scale_size,scale_size*breath),size),SCHOOL[who],tint)
+	c.draw_set_transform_matrix(parent)
+
+## Any other piece of the academy, standing on its bottom edge.
+static func piece(c:CanvasItem,name:String,feet:Vector2,width:float,tint:Color=Color.WHITE) -> void:
+	var src:Rect2=SCHOOL[name]
+	var size=src.size*(width/src.size.x)
+	c.draw_texture_rect_region(ACADEMY,Rect2(feet-Vector2(size.x*.5,size.y),size),src,tint)
+
 ## Entries for the world's depth-sorted stream.
 static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	var list:Array[Dictionary]=[]
 	for site in sites:
-		if STANDS.has(site.id): list.append({"kind":"story","draw":"person","who":STANDS[site.id],"at":site.at+Vector2(62,-4)})
+		if STANDS.has(site.id) and not _out(STANDS[site.id],quest): list.append({"kind":"story","draw":"person","who":STANDS[site.id],"at":site.at+Vector2(62,-4)})
 	for i in range(Quests.STONES.size()):
 		var lit:bool=quest.step in ["bloom","brew"] or (quest.step=="stones" and i<Quests.stones_lit(quest.marks))
 		list.append({"kind":"story","draw":"stone","at":Quests.STONES[i].at,"id":Quests.STONES[i].id,"lit":lit})
@@ -34,6 +52,7 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 	else: list.append({"kind":"story","draw":"steps","at":Vector2(2776,250)})
 	if quest.get("drain",false): list.append({"kind":"story","draw":"drain","at":Quests.SLUICE+Vector2(0,-14),"open":quest.marks.get("t_gate",false)==true})
 	if quest.has("son"): list.append({"kind":"story","draw":"son","at":quest.son,"face":quest.get("son_face",1.0)})
+	_yard(list,quest)
 	if quest.get("talk","")=="outside": list.append({"kind":"story","draw":"mother","at":Quests.CAVE+Vector2(118,6)})
 	var at=Quests.order(quest.step)
 	if at>=Quests.order("patrol") and at<=Quests.order("heal"):
@@ -49,8 +68,36 @@ static func layers(quest:Dictionary,sites:Array) -> Array[Dictionary]:
 		if quest.marks.get("elder",false)!=true: list.append({"kind":"story","draw":"elder","at":quest.elder.at})
 	return list
 
+## Ivara hands out the pairs herself, and Orrin spends the trial up a tower.
+static func _out(who:String,quest:Dictionary) -> bool:
+	return who=="ivara" and quest.get("yard","") in ["pairs","results"] or who=="researcher" and quest.get("yard","") in ["trial","results"]
+
+static func _yard(list:Array[Dictionary],quest:Dictionary) -> void:
+	var when:String=quest.get("yard","")
+	list.append({"kind":"story","draw":"board","at":Vector2(770,346)})
+	if when.is_empty(): return
+	var add=func(draw_as,at,who=""): list.append({"kind":"story","draw":draw_as,"at":at,"who":who})
+	add.call("student",Vector2(520,418),"extra0")
+	add.call("student",Vector2(566,396),"extra1")
+	match when:
+		"pairs","results":
+			add.call("person",Vector2(655,404),"ivara")
+			if when=="pairs" or quest.get("talk","")=="results": add.call("tova",Vector2(588,456))
+			add.call("student",Vector2(742,442),"osric")
+			add.call("student",Vector2(806,414),"pell")
+			add.call("tortoise",Vector2(842,432))
+			add.call("lynx",Vector2(778,466) if when=="pairs" or quest.get("line",0)<8 else Vector2(836,404))
+			if when=="results": add.call("umbrella",Vector2(478,470))
+		"over":
+			add.call("bench",Quests.BENCH-Vector2(0,34))
+			add.call("tova",Quests.BENCH-Vector2(0,24))
+			add.call("student",Vector2(812,440),"osric")
+			add.call("student",Vector2(510,408),"pell")
+			add.call("tortoise",Vector2(544,424))
+			add.call("lynx",Vector2(470,416))
+
 static func shadow(c:CanvasItem,world,item:Dictionary) -> void:
-	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"son":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0,"gate":120.0,"steps":1.0,"drain":70.0}[item.draw]
+	var wide:float={"person":52.0,"stone":70.0,"young":42.0,"son":42.0,"mother":170.0,"menace":60.0,"elder":104.0,"moss":46.0,"bloom":44.0,"gate":120.0,"steps":1.0,"drain":70.0,"student":52.0,"tova":52.0,"tortoise":40.0,"lynx":56.0,"board":46.0,"bench":96.0,"umbrella":50.0}[item.draw]
 	Woodland.shadow(c,world.ground_shadow,item.at+Vector2(3,0),Vector2(wide,wide*.36),.8)
 
 static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) -> void:
@@ -59,6 +106,26 @@ static func draw(c:CanvasItem,world,item:Dictionary,quest:Dictionary,t:float) ->
 	var parent=Transform2D(0.0,world.origin)
 	match item.draw:
 		"person": person(c,item.who,p,.345,t,tint)
+		"student": student(c,item.who,p,.345,t+p.x,tint,0.0,parent)
+		"tova":
+			student(c,"tova",p,.345,t,tint,0.0,parent)
+			Rig.kestrel(c,p+Vector2(21,-61),.25,1.0 if fmod(t,7.0)<4.5 else -1.0,0.0,1.0,.04*sin(t*2.1),tint,parent)
+		"tortoise": piece(c,"tortoise",p+Vector2(0,3),42.0,tint)
+		"lynx": piece(c,"lynx",p+Vector2(0,3),56.0,tint)
+		"bench": piece(c,"bench",p+Vector2(0,4),92.0,tint)
+		"board": piece(c,"notice",p+Vector2(0,4),52.0,tint)
+		"umbrella":
+			# Somebody at the back. All that can be seen of them is the umbrella.
+			Art.poly(c,[p+Vector2(-15,0),p+Vector2(-12,-50),p+Vector2(12,-50),p+Vector2(15,0)],Color("#20242c")*tint)
+			Art.poly(c,[p+Vector2(-12,-2),p+Vector2(-9,-48),p+Vector2(2,-48),p+Vector2(4,-2)],Color("#2f3541")*tint)
+			var dome=PackedVector2Array()
+			for i in range(17): dome.append(p+Vector2(cos(PI+i*PI/16.0)*37,-44+sin(PI+i*PI/16.0)*31))
+			for i in range(1,8): dome.append(p+Vector2(37-i*9.25,-44-(5.0 if i%2 else 0.0)))
+			Art.poly(c,dome,Color("#1b2029"))
+			var inner=PackedVector2Array()
+			for v in dome: inner.append(p+Vector2(0,-52)+(v-p-Vector2(0,-52))*.93)
+			Art.poly(c,inner,Color("#3a4252")*tint)
+			for i in range(1,4): c.draw_line(p+Vector2(0,-75),p+Vector2(-37+i*18.5,-45),Color("#232833"),1.5,true)
 		"young":
 			Woodland.glow(c,world.glow,p-Vector2(0,14),Vector2(190,130),Color(.80,1.0,.82,.20+.03*sin(t*1.7)))
 			var hurt:bool=Quests.order(quest.step)<=Quests.order("heal") and not (quest.get("talk","")=="heal" and quest.line>=1)
@@ -199,4 +266,9 @@ static func portrait(c:CanvasItem,who:String,at:Vector2,face:float,t:float,mood:
 		"warden":
 			Rig.serpent(c,at+Vector2(-150 if face<0 else 150,176),1.42,face,Rig.serpent_pose(t*.6),t*.6,Color(.98,1.0,.92))
 		"beast": Rig.snake(c,at+Vector2(-40,-8),1.5,face,true,t,1.3,.10+.08*sin(t*1.7))
+		"tova","osric","pell":
+			var src:Rect2=SCHOOL[who]
+			c.draw_texture_rect_region(ACADEMY,Rect2(at+Vector2(-CELL.x,-262+2*sin(t*1.9)),Vector2(CELL.x,140)*2.0),Rect2(src.position,Vector2(CELL.x,140)))
+			if who=="tova": Rig.kestrel(c,at+Vector2(96,-104+2*sin(t*1.9)),1.15,-1.0,0.0,1.0,.05*sin(t*2.3))
+		"proctor": Rig.proctor(c,at+Vector2(0,330),1.16,face,Rig.proctor_pose(t))
 		"maren","ivara","researcher","stranger": c.draw_texture_rect_region(PEOPLE,Rect2(at+Vector2(-CELL.x,-262+2*sin(t*1.9)),Vector2(CELL.x,140)*2.0),Rect2(CELL.x*INDEX[who],0,CELL.x,140))

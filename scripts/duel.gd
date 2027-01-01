@@ -44,12 +44,12 @@ const TUNING = {
 	# full Jolt cooldown apart; the tests enforce it.
 	"Trial Construct":{"hp":330.0,"light":.58,"heavy":.82,"gap":.80,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.42,"lunge":.68,"steady":true,
 		"pattern":["light","combo","heavy","light","triple","heavy"]},
-	"Steeple Ram":{"hp":520.0,"light":.56,"heavy":.84,"gap":.78,"rest":.58,"heavy_rest":.98,"speed":235.0,"damage":23.5,"chain":.42,"lunge":.80,"steady":true,"bolt":1.15,
+	"Steeple Ram":{"hp":600.0,"light":.55,"heavy":.82,"gap":.74,"rest":.58,"heavy_rest":.98,"speed":235.0,"damage":25.0,"chain":.42,"lunge":.80,"steady":true,"bolt":1.10,
 		"pattern":["light","bolt","combo","heavy","bolt","light","lunge","heavy"]},
 	"Wound Construct":{"hp":430.0,"light":.56,"heavy":.82,"gap":.80,"rest":.58,"heavy_rest":.95,"speed":205.0,"damage":23.0,"chain":.42,"lunge":.70,"steady":true,"gather":1.70,
 		"pattern":["light","combo","gather","heavy","light","triple","gather","heavy"]},
 	# It counts. One blow, two blows, three blows, and then the room.
-	"The Proctor":{"hp":760.0,"light":.58,"heavy":.84,"gap":.80,"rest":.60,"heavy_rest":.95,"speed":205.0,"damage":24.0,"chain":.44,"lunge":.80,"steady":true,"bolt":1.05,"gather":1.65,"counts":true,
+	"The Proctor":{"hp":880.0,"light":.58,"heavy":.84,"gap":.80,"rest":.60,"heavy_rest":.95,"speed":205.0,"damage":23.5,"chain":.44,"lunge":.80,"steady":true,"bolt":1.05,"gather":1.65,"counts":true,
 		"pattern":["light","combo","triple","gather"]}
 }
 # Below half health the Sentinel ignites: faster, and it chains three hits.
@@ -594,7 +594,7 @@ func _land_bolt() -> void:
 	impact_face=-direction()
 	_effect("bolt",bolt_x,0.0,impact_face)
 	if absf(player_x-bolt_x)<BOLT_WIDE and evade<=0:
-		var damage:float=tune.damage*power*1.25*(1.0-.12*(armour-1))
+		var damage:float=tune.damage*power*1.10*(1.0-.12*(armour-1))
 		if stone>0 and guard:
 			stones+=1
 			damage=0.0
@@ -628,7 +628,7 @@ func _land_gather() -> void:
 	_effect("discharge",enemy_x,0.0,impact_face)
 	recovering=tune.heavy_rest
 	timer=tune.gap
-	var damage:float=tune.damage*power*1.55*(1.0-.12*(armour-1))
+	var damage:float=tune.damage*power*1.40*(1.0-.12*(armour-1))
 	if stone>0 and guard:
 		stones+=1
 		damage*=.35

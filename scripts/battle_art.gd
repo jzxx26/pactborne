@@ -4,14 +4,18 @@ extends RefCounted
 const Art = preload("res://scripts/art.gd")
 const Woodland = preload("res://scripts/woodland_art.gd")
 const Rig = preload("res://scripts/sprite_rig.gd")
+const Hall = preload("res://scripts/hall.gd")
+const QuestArt = preload("res://scripts/quest_art.gd")
 const INK = Color("#101c25")
 const GOLD = Color("#ffd98f")
 const FIRE = Color("#ff9b52")
 const MINT = Color("#8ee6df")
 const HERO_SCALE = .60
-const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel","Vault Sentry":"construct","Stone Watcher":"construct","Drowned Husk":"cinderback","Tide Warden":"sentinel","Rootbound Thornback":"rootbound","Stoneback":"stoneback"}
+const BEAST_NAMES = {"Training":"construct","Cinderback":"cinderback","Ember Sentinel":"sentinel","Vault Sentry":"construct","Stone Watcher":"construct","Drowned Husk":"cinderback","Tide Warden":"sentinel","Rootbound Thornback":"rootbound","Stoneback":"stoneback","Trial Construct":"construct","Steeple Ram":"ram","Wound Construct":"wound"}
 const SERPENTS = ["Stone Coil","Hollow Warden"]
 const STONE = Color("#e3bb7e")
+const CHARGE = Color("#c9bcff")
+const STORM_KINDS = ["Steeple Ram","Wound Construct","The Proctor"]
 const WATER = Color("#8fdcf2")
 const WATER_KINDS = ["Drowned Husk","Silt Stalker","Tide Warden"]
 ## Cool moonlight multiplies the daylight sprites into the arena painting.
@@ -211,12 +215,15 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	if d.kind=="Ember Sentinel" and d.result==1:
 		sentinel_end(c,p,-d.direction(),t,end_time)
 		return
+	if d.kind=="The Proctor":
+		proctor_foe(c,p,d,t,end_time)
+		return
 	if d.kind in SERPENTS:
 		serpent_foe(c,p,d,t,end_time)
 		return
 	var face:float=-d.direction()
 	var boss:bool=d.kind=="Ember Sentinel"
-	var size=.86 if boss or d.kind=="Stoneback" else (.76 if d.kind in ["Elder Thornback","Vault Sentry"] else .82 if d.kind=="Tide Warden" else .70 if d.kind in ["Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Rootbound Thornback"] else .60)
+	var size=.86 if boss or d.kind=="Stoneback" else (.80 if d.kind=="Steeple Ram" else .76 if d.kind in ["Elder Thornback","Vault Sentry","Trial Construct","Wound Construct"] else .82 if d.kind=="Tide Warden" else .70 if d.kind in ["Stone Watcher","Hollow Thornback","Drowned Husk","Silt Stalker","Rootbound Thornback"] else .60)
 	var pose=Rig.beast_idle(t)
 	if d.enemy_moving: pose=Rig.beast_walk(d.enemy_stride*1.25,1.0)
 	var prep=0.0
@@ -230,7 +237,18 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		offset=Vector2(sin(t*52.0)*3.0*swell,0)
 	elif d.warning>0 and d.enemy_impact<.16:
 		prep=smoothstep(0.0,1.0,1-d.warning/d.warning_total)
-		if d.quaking:
+		if d.gathering:
+			# Braced and shaking, with everything in the room running toward it.
+			pose.crouch=20.0*prep
+			pose.head=-.30*prep
+			pose.surge=-10.0*prep
+			offset=Vector2(sin(t*63.0)*3.4,cos(t*51.0)*1.4)*prep
+		elif d.bolting:
+			# Throws its head back, and the roof answers.
+			pose.tilt=-.16*prep
+			pose.head=-.44*prep
+			pose.lift=[16.0*prep,0.0,0.0,0.0]
+		elif d.quaking:
 			# Higher and longer than a heavy blow, then everything comes down.
 			pose.tilt=-.50*prep
 			pose.head=-.36*prep
@@ -283,6 +301,7 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 	if d.kind=="Rootbound Thornback": tint*=Color(1.02,.96,.88)
 	if d.kind=="Stoneback": tint*=Color(1.04,.98,.92)
 	if d.kind=="Hollow Thornback": tint*=Color(.46,.42,.60)
+	if d.kind in STORM_KINDS: tint*=Color(.96,.97,1.04)
 	if d.kind=="Elder Thornback": tint*=Color(.88,.82,.92)
 	if d.result==1:
 		var fall=smoothstep(0.0,.55,end_time)
@@ -299,9 +318,14 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		if d.kind in WATER_KINDS: glow=Color("#8cf0ff")
 		if d.kind=="Hollow Thornback": glow=Color("#b18cff")
 		if d.kind in ["Vault Sentry","Stone Watcher"]: glow=Color("#7ad0ff")
-		if d.kind=="Stoneback": glow=Color("#ffcf7a")
-		if d.warning>0: glow=Color("#ff4a30") if d.heavy or d.quaking else Color("#ffb64a")
+		if d.kind in ["Stoneback","Trial Construct"]: glow=Color("#ffcf7a")
+		if d.kind in STORM_KINDS: glow=CHARGE
+		if d.warning>0: glow=Color("#f4f0ff") if d.gathering or d.bolting else Color("#ff4a30") if d.heavy or d.quaking else Color("#ffb64a")
 		for i in range(3): c.draw_circle(eye,(4+i*5+prep*7)*size*1.4,Color(glow,[.55,.20,.09][i]*(.55+prep*.6)))
+	if d.kind in ["Steeple Ram","Wound Construct"] and d.result!=1:
+		for i in range(5):
+			var live:float=maxf(0.0,sin(t*(6.0+i)+i*2.1))*(.35+.65*prep)
+			Hall._arc(c,p+Vector2(-70+i*34,-70-i%3*22),p+Vector2(-46+i*34,-96+i%2*40),t*13.0+i*5.0,live,8.0)
 	if d.enraged and d.result!=1:
 		glow(c,p+Vector2(0,-70),330+18*sin(t*7.0),Color(1,.34,.08,.30))
 		for i in range(18):
@@ -311,6 +335,81 @@ static func beast(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
 		for i in range(12):
 			var u=fposmod(t*.42+i*.137,1.0)
 			c.draw_circle(p+Vector2(sin(i*7.3+t)*92,-30-u*165),1.2+2.0*(1-u),Color(1,.55+.25*sin(i),.22,(1-u)*.8))
+
+## The examiner. It has no feet and no face, so the rod and the bell do it all.
+static func proctor_foe(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
+	var size=.56
+	var face:float=-d.direction()
+	var pose=Rig.proctor_pose(t)
+	var offset=Vector2.ZERO
+	var prep=0.0
+	if d.enemy_moving: pose.lean+=.055
+	if d.roar>0:
+		var swell=sin(clampf(1.0-d.roar,0,1)*PI)
+		pose.rod+=1.9*swell
+		pose.head+=.30*sin(t*19.0)*swell
+		pose.rise-=14.0*swell
+	elif d.warning>0 and d.enemy_impact<.16:
+		prep=smoothstep(0.0,1.0,1-d.warning/d.warning_total)
+		if d.gathering:
+			# Both arms out, and the bell shivering on its neck.
+			pose.rod+=2.1*prep
+			pose.off-=2.0*prep
+			pose.head+=.09*sin(t*57.0)*prep
+			pose.rise-=16.0*prep
+			offset=Vector2(sin(t*63.0)*2.6,0)*prep
+		elif d.bolting:
+			pose.rod+=2.55*prep
+			pose.lean-=.05*prep
+			pose.head-=.16*prep
+		elif d.lunging:
+			pose.lean+=.16*prep
+			pose.rod-=.9*prep
+			if d.warning<d.LUNGE_TIME:
+				pose.rod=1.35
+				pose.point=.12
+		else:
+			# The rod swings back, further for every blow still to come.
+			pose.rod-=(1.05+.18*d.chain)*prep
+			pose.point-=.5*prep
+			pose.lean-=.07*prep
+			pose.head-=.06*prep
+		offset.x+=sin(t*46.0)*1.4*prep*prep
+	elif d.enemy_impact>0:
+		face=d.impact_face
+		var snap=sin(clampf(d.enemy_impact/.32,0,1)*PI*.62)
+		pose.rod=.34+1.25*snap
+		pose.point=.85*snap
+		pose.lean+=.10*snap
+		offset.x=face*26*snap
+	elif d.recovering>0:
+		# It bows over the rod, and the bell hangs.
+		var tired=minf(1.0,d.recovering*2.5)
+		pose.lean+=.09*tired
+		pose.head+=(.20+.05*sin(t*8.0))*tired
+		pose.rise+=6.0*tired
+		pose.rod+=.25*tired
+	if d.enemy_flash>0:
+		var jolt=clampf(d.enemy_flash/.18,0,1)
+		offset.x-=face*10*jolt
+		pose.head+=.22*sin(t*60.0)*jolt
+	var tint=flash_tint(clampf(d.enemy_flash/.18,0,1)*.9)
+	if d.result==1:
+		# It isn't beaten so much as satisfied: the rod goes down, and the bell.
+		var ease_out=smoothstep(0.0,.9,end_time)
+		pose=Rig.proctor_pose(0.0)
+		pose.head=.26*ease_out
+		pose.rise=8.0*ease_out
+		pose.lean=.05*ease_out
+		tint=tint.lerp(Color(.74,.78,.86),ease_out)
+	if d.enraged and d.result!=1: glow(c,p+Vector2(0,-112),380+20*sin(t*6.0),Color(CHARGE,.26))
+	var shown=Rig.proctor(c,p+offset+Vector2(0,6),size,face,pose,tint,frame)
+	if d.result==1: return
+	var hot=Color("#f4f0ff") if d.gathering or d.bolting else Color("#ffb64a") if d.warning>0 else Color("#ffd98f")
+	glow(c,shown.eye,110+90*prep,Color(hot,.34+.4*prep))
+	if d.bolting or d.gathering or d.roar>0:
+		glow(c,shown.tip,90+120*prep,Color(CHARGE,.55+.3*prep))
+		for i in range(3): Hall._arc(c,shown.tip,shown.tip+Vector2.from_angle(-1.9+i*.5)*(60+40*prep),t*15.0+i*4.0,.4+.6*prep,12.0)
 
 ## The great serpent: rears for heavy blows, lashes for light ones, and sinks.
 static func serpent_foe(c:CanvasItem,p:Vector2,d,t:float,end_time:float) -> void:
@@ -392,6 +491,7 @@ static func companion(c:CanvasItem,p:Vector2,f:float,d,t:float) -> Vector2:
 	var power=0.0
 	if d.water and d.tide_cast>0: power=sin(clampf(d.tide_cast/.60,0,1)*PI)*.8
 	if d.earth and d.stone_cast>0: power=sin(clampf(d.stone_cast/.45,0,1)*PI)*.5
+	if d.lightning and d.jolt_cast>0: power=sin(clampf(d.jolt_cast/.42,0,1)*PI)*.9
 	if d.fire and d.cast>0: power=sin(clampf(d.cast/.45,0,1)*PI)
 	var mouth=Rig.snake(c,p+Vector2(-92*f,4),.42 if d.fire else .36,f,d.fire,t,2.0 if d.player_moving else 1.0,power,MOON,frame)
 	if d.fire and d.cast>0:
@@ -418,6 +518,61 @@ static func fire_stream(c:CanvasItem,mouth:Vector2,d) -> void:
 			var dir=Vector2.from_angle(i*TAU/12.0+.3)
 			var far=(.33-d.cast)*260.0*(.6+.4*sin(i*5.0))
 			c.draw_circle(target+dir*far+Vector2(0,far*far*.004),2.6*alpha,Color(1,.80,.40,alpha))
+
+## One bright crooked stroke from the companion to whatever it reached.
+static func jolt_arc(c:CanvasItem,mouth:Vector2,d,t:float) -> void:
+	if not d.lightning or d.jolt_cast<=0: return
+	var age:float=.42-d.jolt_cast
+	var alpha:float=1.0-smoothstep(.10,.34,age)
+	var reach:float=clampf(age/.06,0,1)
+	var target=mouth.lerp(Vector2(d.jolt_target,462),reach)
+	glow(c,mouth,150,Color(CHARGE,.7*alpha))
+	for strand in range(3):
+		var points=PackedVector2Array([mouth])
+		var side=(target-mouth).normalized().orthogonal()
+		for i in range(1,11):
+			var u=i/11.0
+			points.append(mouth.lerp(target,u)+side*sin(floorf(t*24.0)*7.1+i*3.3+strand*2.0)*(17.0+strand*9.0)*sin(u*PI))
+		points.append(target)
+		if strand==0:
+			c.draw_polyline(points,Color(.48,.36,1.0,.42*alpha),19,true)
+			c.draw_polyline(points,Color(.80,.74,1.0,.85*alpha),8,true)
+		c.draw_polyline(points,Color(1,1,1,alpha*[1.0,.6,.4][strand]),[3.6,2.0,1.4][strand],true)
+	if reach>=1.0 and d.jolt_hit:
+		glow(c,target,250,Color(CHARGE,.8*alpha))
+		for i in range(7): Hall._arc(c,target,target+Vector2.from_angle(i*TAU/7.0+t)*(54+age*150),t*20.0+i*3.0,alpha,13.0)
+
+## Tova's kestrel: circling above her side, and straight down when it counts.
+static func kestrel(c:CanvasItem,d,t:float) -> void:
+	if d.partner.is_empty() or d.result==-1: return
+	var f:float=d.direction()
+	var home=Vector2(d.visual_player_x()-f*(118+26*sin(t*.9)),318+18*sin(t*1.7))
+	if d.dive>0:
+		var u:float=1.0-d.dive/d.DIVE_TIME
+		var high=Vector2(lerpf(home.x,d.enemy_x,.55),196)
+		var hit=Vector2(d.enemy_x-f*18,438)
+		var at=home.lerp(high,smoothstep(0.0,.42,u)) if u<.42 else high.lerp(hit,pow((u-.42)/.58,2.0))
+		if u<.42: Rig.kestrel(c,at,.56,f,Rig.wingbeat(t,20.0),0.0,-.5,MOON,frame)
+		else:
+			for i in range(4): c.draw_line(at-Vector2(f*(10+i*8),26+i*22),at-Vector2(f*(16+i*10),58+i*26),Color(1,1,1,.34-.07*i),3.0,true)
+			Rig.kestrel(c,at,.56,f,0.0,1.0,1.15,MOON,frame)
+		return
+	var ready=clampf(1.0-d.dive_cd/d.DIVE_COOLDOWN,0,1)
+	Rig.kestrel(c,home,.50,f,Rig.wingbeat(t,10.0),0.0,-.08,MOON*Color(1,1,1,.55+.45*ready),frame)
+	# A small ring says when he could do it again.
+	if ready<1.0: c.draw_arc(home+Vector2(0,40),11,-PI*.5,-PI*.5+TAU*ready,26,Color(MINT,.8),3,true)
+
+## Tova keeps well back, and keeps talking.
+static func partner(c:CanvasItem,d,t:float,bounds:Rect2) -> void:
+	if d.partner.is_empty(): return
+	var x=clampf(150.0 if d.player_x<d.enemy_x else 1130.0,bounds.position.x+70,bounds.end.x-70)
+	Woodland.shadow(c,_soft_shadow(),Vector2(x,486),Vector2(80,18),.8)
+	QuestArt.student(c,d.partner,Vector2(x,486),.60,t,Color(.78,.82,.92),t*7.0 if d.dive>0 else 0.0,frame)
+static var _soft: Texture2D
+
+static func _soft_shadow() -> Texture2D:
+	if _soft==null: _soft=Woodland.shadow_texture()
+	return _soft
 
 ## A wave that rises beside the player and breaks over its target.
 static func tide_wave(c:CanvasItem,d,t:float) -> void:
@@ -506,14 +661,14 @@ static func shake(d) -> Vector2:
 			power=maxf(power,19.0*pow(1.0-clampf(event.age/.70,0,1),1.6))
 			continue
 		if event.age>.26: continue
-		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0,"ignite":16.0,"tide":7.0,"shell_break":14.0,"shell_up":7.0,"quake":19.0,"stone_block":9.0,"sink":7.0}.get(event.kind,0.0)
+		var strength:float={"strike":5.0,"counter":9.0,"fire":8.0,"hurt":11.0,"block":5.0,"perfect_guard":6.0,"ignite":16.0,"tide":7.0,"shell_break":14.0,"shell_up":7.0,"quake":19.0,"stone_block":9.0,"sink":7.0,"bolt":13.0,"discharge":20.0,"toll":12.0,"jolt":8.0,"dive":6.0,"stagger":8.0}.get(event.kind,0.0)
 		power=maxf(power,strength*pow(1.0-event.age/.26,2.0))
 	var wobble:float=d.effects[-1].age*95.0 if not d.effects.is_empty() else 0.0
 	return Vector2(sin(wobble),cos(wobble*1.37)*.6)*power
 
 ## Seconds to freeze the presentation and simulation together on contact.
 static func hit_stop(kind_id:String) -> float:
-	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10,"tide":.05,"shell_break":.12,"quake":.07,"stone_block":.09}.get(kind_id,0.0)
+	return {"strike":.045,"counter":.09,"fire":.06,"hurt":.07,"perfect_guard":.08,"block":.03,"ignite":.10,"tide":.05,"shell_break":.12,"quake":.07,"stone_block":.09,"bolt":.06,"discharge":.09,"jolt":.06,"dive":.05}.get(kind_id,0.0)
 
 ## The path of a coming leap: dashes that fill up, and a ring that closes on
 ## the landing spot exactly when it is time to guard.
@@ -561,8 +716,47 @@ static func _quake_ground(c:CanvasItem,d) -> void:
 		var u=fposmod(d.warning*1.7+i*.618,1.0)
 		c.draw_circle(Vector2(d.enemy_x+sin(i*4.4)*170,550-(1-u)*46*ratio),2.0+i%3,Color(.86,.72,.52,.8*u*ratio))
 
+## A mark that follows, and then stops following. That is the moment to leave.
+static func _bolt_mark(c:CanvasItem,d) -> void:
+	var locked:bool=d.warning<=d.BOLT_LOCK
+	var col=Color("#ffffff") if locked else Color("#b9a8ff")
+	var beat:float=clampf(1.0-d.warning/d.BOLT_LOCK,0,1) if locked else 0.0
+	var wide:float=d.BOLT_WIDE
+	# Light gathers in a column above it, narrowing as the stroke comes.
+	var half=lerpf(wide*.95,9.0,beat) if locked else wide
+	c.draw_polygon(PackedVector2Array([Vector2(d.bolt_x-half*.5,60),Vector2(d.bolt_x+half*.5,60),Vector2(d.bolt_x+half,552),Vector2(d.bolt_x-half,552)]),PackedColorArray([Color(col,0),Color(col,0),Color(col,.16+.34*beat),Color(col,.16+.34*beat)]))
+	c.draw_rect(Rect2(d.bolt_x-wide,548,wide*2,14),Color(.72,.62,1.0,.18+.30*beat))
+	for x in [d.bolt_x-wide,d.bolt_x+wide]: c.draw_line(Vector2(x,540),Vector2(x,566),Color(col,.95),4 if locked else 3,true)
+	c.draw_set_transform_matrix(frame*Transform2D(Vector2(1,0),Vector2(0,.30),Vector2(d.bolt_x,553)))
+	c.draw_arc(Vector2.ZERO,wide,0,TAU,52,Color(col,.95),7 if locked else 4,true)
+	c.draw_arc(Vector2.ZERO,lerpf(wide,6.0,beat) if locked else wide*(.55+.12*sin(d.warning*22.0)),0,TAU,44,Color(1,.86,.5,.9) if locked else Color(col,.6),4,true)
+	c.draw_set_transform_matrix(frame)
+	for i in range(5): Hall._arc(c,Vector2(d.bolt_x+sin(i*2.2)*wide*.8,552),Vector2(d.bolt_x+sin(i*2.2+.7)*wide*.6,512-i*9),d.warning*30.0+i*4.0,.35+.6*beat,8.0)
+
+## Every line in the floor runs toward it, and the light in the room with them.
+static func _gather_ground(c:CanvasItem,d) -> void:
+	var ratio:float=1-clampf(d.warning/d.warning_total,0,1)
+	var heart=Vector2(d.enemy_x,440)
+	for i in range(37):
+		var x=85.0+i*30.0
+		c.draw_rect(Rect2(x,549,30,18),Color(.66,.56,1.0,(.08+.24*ratio)*(.7+.3*sin(i*1.7+d.warning*16.0))))
+	for i in range(46):
+		var u=fposmod(i*.618-d.warning*(1.1+.8*ratio),1.0)
+		var from=Vector2(85+fposmod(i*149.0,1110.0),553-i%4*2)
+		var at=from.lerp(heart,u*u)
+		c.draw_line(at,at.lerp(heart,.05+.05*ratio),Color(CHARGE,.85*sin(u*PI)),2.0+1.6*ratio,true)
+	glow(c,heart,180+420*ratio,Color(.72,.62,1.0,.20+.45*ratio))
+	for i in range(4): c.draw_arc(heart,lerpf(330.0+i*60,64.0+i*12,ratio),0,TAU,60,Color(CHARGE,(.20+.5*ratio)*[1.0,.7,.45,.3][i]),[5.0,3.5,2.5,2.0][i],true)
+	for i in range(int(4+ratio*7)): Hall._arc(c,heart+Vector2.from_angle(i*.9+d.warning*3.0)*(70+50*ratio),heart,d.warning*40.0+i*5.0,.3+.7*ratio,15.0)
+
 static func warning_ground(c:CanvasItem,d) -> void:
 	if d.warning<=0 or d.result!=0:return
+	if d.bolting:
+		_bolt_mark(c,d)
+		return
+	if d.gathering:
+		_gather_ground(c,d)
+		return
 	if d.quaking:
 		_quake_ground(c,d)
 		return
@@ -593,7 +787,7 @@ static func effects(c:CanvasItem,d) -> void:
 		var x:float=event.x
 		var pos=Vector2(x,474)
 		var kind:String=event.kind
-		var color:Color=WATER if kind=="tide" else FIRE if kind in ["fire","hurt"] else STONE if kind in ["stone_block","stagger"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
+		var color:Color=WATER if kind=="tide" else FIRE if kind in ["fire","hurt"] else CHARGE if kind in ["jolt","bolt"] else STONE if kind in ["stone_block","stagger"] else (MINT if kind in ["block","perfect_guard","counter"] else GOLD)
 		if kind=="enemy_swing":
 			if age<.28:
 				# Three raking claw marks, plus a ground burst for heavy slams.
@@ -615,6 +809,40 @@ static func effects(c:CanvasItem,d) -> void:
 						var side=-1.0 if i%2 else 1.0
 						var v=Vector2(event.face*70+side*(18+i*9)*(.4+age*4.0),-sin(age/.28*PI)*(10+i*5%31))
 						glow(c,Vector2(x,550)+v,26+age*50,Color(.72,.62,.48,.50*fade))
+			continue
+		if kind=="bolt":
+			if age<.34:
+				var fade=1.0-smoothstep(.07,.34,age)
+				glow(c,Vector2(x,540),420,Color(CHARGE,.9*fade))
+				for strand in range(3):
+					var line=PackedVector2Array([Vector2(x+(strand-1)*26,-60)])
+					for i in range(1,12): line.append(Vector2(x+sin(floorf(age*40.0)*5.7+i*3.9+strand*2.3)*(34.0+strand*14.0)*(1.0-i/12.0),-60+i*51.0))
+					line.append(Vector2(x,553))
+					if strand==0:
+						c.draw_polyline(line,Color(.50,.38,1.0,.5*fade),34,true)
+						c.draw_polyline(line,Color(.86,.80,1.0,.9*fade),14,true)
+					c.draw_polyline(line,Color(1,1,1,fade*[1.0,.55,.4][strand]),[6.0,2.4,1.8][strand],true)
+				for i in range(16):
+					var dir=Vector2.from_angle(-PI*(.06+.88*i/15.0))
+					var spit=Vector2(x,552)+dir*(24+age*(330+i%4*90))+Vector2(0,age*age*700)
+					c.draw_line(spit,spit-dir*12,Color(1,.96,.86,fade),2.4,true)
+			# A scorched ring stays where it came down.
+			c.draw_set_transform_matrix(frame*Transform2D(Vector2(1,0),Vector2(0,.28),Vector2(x,555)))
+			c.draw_circle(Vector2.ZERO,46,Color(.05,.04,.08,.5*a))
+			c.draw_arc(Vector2.ZERO,46,0,TAU,40,Color(CHARGE,.7*a),3,true)
+			c.draw_set_transform_matrix(frame)
+			continue
+		if kind=="discharge":
+			var wave=1.0-pow(1.0-clampf(age/.82,0,1),2.6)
+			glow(c,Vector2(x,440),500+900*wave,Color(.80,.72,1.0,.85*a*a))
+			for i in range(4): c.draw_arc(Vector2(x,440),50+wave*(620+i*80),0,TAU,80,Color(.90,.86,1.0,a*[.95,.6,.4,.25][i]),[11.0,6.0,4.0,2.5][i],true)
+			if age<.45:
+				for i in range(12): Hall._arc(c,Vector2(x,440),Vector2(x,440)+Vector2.from_angle(i*TAU/12.0+.2)*(160+wave*560),age*46.0+i*4.0,1.0-age/.45,42.0)
+			continue
+		if kind=="toll":
+			var wave=smoothstep(0.0,.82,age)
+			for i in range(4): c.draw_arc(Vector2(x,360),60+wave*(360+i*64),0,TAU,72,Color(1,.86,.52,a*[.8,.5,.3,.18][i]),[6.0,4.0,3.0,2.0][i],true)
+			glow(c,Vector2(x,360),300+wave*420,Color(1,.80,.44,.5*a))
 			continue
 		if kind in ["shell_break","shell_up"]:
 			var breaking:bool=kind=="shell_break"
